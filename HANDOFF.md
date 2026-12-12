@@ -5,7 +5,10 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 ## Last release
 
 - Integration: DBB Basketball (`dbb_basketball`)
-- Version: none yet. v0.1.0 is prepared in the repo (code, tests, CHANGELOG), see request 1.
+- Version: v0.1.0
+- Released: 2026-12-12
+- Changes and entity changes: `CHANGELOG.md` → `## [0.1.0]` → "Dashboard notes"
+- Home Assistant update entity: `update.dbb_basketball_update`
 
 ## Code requests
 
@@ -26,14 +29,7 @@ Process:
    dashboard work without a code change.
 -->
 
-1. **2026-12-12: First release v0.1.0, install via HACS, set up Paul's two teams**
-   - What: The code for v0.1.0 was written and tested in the chat (18 unit tests in `tests/`, 3 HA-core tests in `tests_ha/`, live check against basketball-bund.net on 2026-12-12). No code changes needed.
-     1. Check: `python -m pytest tests -q` green; manifest version 0.1.0; CHANGELOG `## [0.1.0]` has `### Dashboard notes`.
-     2. Release v0.1.0 per CLAUDE.md (tag `v0.1.0`), Release workflow green.
-     3. In HA: add custom repository `BigBasti84/ha_dbb_basketball` (type Integration) in HACS, install v0.1.0, restart HA once.
-     4. Add two config entries of `dbb_basketball`: team ID `313156`, name left empty (title becomes `Slama Jama Gröbenzell U12`), and team ID `165476` (title `Slama Jama Gröbenzell U10`).
-   - Why: Paul's basketball results and standings (U10 + U12) for the kids dashboard; data source evaluation in project doc `dbb-basketball-datenquelle.md`.
-   - Done when: v0.1.0 released; installed via HACS; "Last release" says "Installed in HA (...): OK"; the 8 entities from the CHANGELOG Dashboard notes exist and are not unavailable; `sensor.slama_jama_grobenzell_u12_tabellenplatz` has `tabelle_offiziell: true` and 8 table rows, `sensor.slama_jama_grobenzell_u10_tabellenplatz` has `tabelle_offiziell: false` and 7 rows; no `dbb_basketball` errors in the system log. If adding the config entries is not possible from Claude Code, write "Blocked" with the reason (the chat adds them).
+_No open requests._
 
 ## Dashboard requests
 
@@ -48,4 +44,11 @@ _No open requests._
 
 ## Done
 
-_Nothing yet._
+1. **2026-12-12: First release v0.1.0, install via HACS, set up Paul's two teams – release v0.1.0** — Done in v0.1.0. Released 2026-12-12: 18 unit tests green (`tests/`), manifest 0.1.0, CHANGELOG `## [0.1.0]` with `### Dashboard notes`, tag `v0.1.0`. Install result under "Last release".
+   - What: The code for v0.1.0 was written and tested in the chat (18 unit tests in `tests/`, 3 HA-core tests in `tests_ha/`, live check against basketball-bund.net on 2026-12-12). No code changes needed.
+     1. Check: `python -m pytest tests -q` green; manifest version 0.1.0; CHANGELOG `## [0.1.0]` has `### Dashboard notes`.
+     2. Release v0.1.0 per CLAUDE.md (tag `v0.1.0`), Release workflow green.
+     3. In HA: add custom repository `BigBasti84/ha_dbb_basketball` (type Integration) in HACS, install v0.1.0, restart HA once.
+     4. Add two config entries of `dbb_basketball`: team ID `313156`, name left empty (title becomes `Slama Jama Gröbenzell U12`), and team ID `165476` (title `Slama Jama Gröbenzell U10`).
+   - Why: Paul's basketball results and standings (U10 + U12) for the kids dashboard; data source evaluation in project doc `dbb-basketball-datenquelle.md`.
+   - Done when: v0.1.0 released; installed via HACS; "Last release" says "Installed in HA (...): OK"; the 8 entities from the CHANGELOG Dashboard notes exist and are not unavailable; `sensor.slama_jama_grobenzell_u12_tabellenplatz` has `tabelle_offiziell: true` and 8 table rows, `sensor.slama_jama_grobenzell_u10_tabellenplatz` has `tabelle_offiziell: false` and 7 rows; no `dbb_basketball` errors in the system log. If adding the config entries is not possible from Claude Code, write "Blocked" with the reason (the chat adds them).
