@@ -525,6 +525,24 @@ def team_player_lines(boxscore: dict[str, Any] | None, team_id: int) -> list[dic
     return lines or None
 
 
+def pick_jersey_number(numbers: list[str | None]) -> str | None:
+    """The jersey number shown for a player.
+
+    ``numbers``: the player's number per box score, oldest game first. Box
+    scores often carry "0" as a placeholder, so "0" is ignored; the most
+    frequent other number wins, on a tie the one seen in the most recent
+    game. "0" only when the player never had another number; None when no
+    box score had a number.
+    """
+    given = [n for n in numbers if n]
+    real = [n for n in given if n != "0"]
+    if not real:
+        return "0" if given else None
+    counts = Counter(real)
+    best = max(counts.values())
+    return next(n for n in reversed(real) if counts[n] == best)
+
+
 def _schnitt(points: int, games: int) -> float | None:
     return round(points / games, 1) if games else None
 
@@ -552,7 +570,7 @@ def aggregate_player_stats(
                 key,
                 {
                     "name": line["name"],
-                    "nummer": None,
+                    "nummern": [],
                     "person_id": line["person_id"],
                     "player_id": None,
                     "vorname": None,
@@ -572,7 +590,7 @@ def aggregate_player_stats(
             else:
                 row["spiele"] += 1
                 row["name"] = line["name"] or row["name"]
-                row["nummer"] = line["nummer"] or row["nummer"]
+                row["nummern"].append(line["nummer"])
                 row["player_id"] = line["player_id"] or row["player_id"]
                 row["vorname"] = line["vorname"] or row["vorname"]
                 row["nachname"] = line["nachname"] or row["nachname"]
@@ -583,7 +601,7 @@ def aggregate_player_stats(
         return {
             "platz": rank,
             "name": row["name"],
-            "nummer": row["nummer"],
+            "nummer": pick_jersey_number(row["nummern"]),
             "person_id": row["person_id"],
             "spiele": row["spiele"],
             "punkte": row["punkte"],

@@ -283,6 +283,46 @@ def test_last_game_points_none_when_not_playing(u12_matches):
     assert (stats["letztes_spiel_punkte"] is None) is (not played_last)
 
 
+def test_jersey_number_ignores_placeholder_zero(u12_matches):
+    """Box scores often carry "0"; the real numbers win (tie: most recent game)."""
+    stats = _u12_stats(u12_matches)
+    numbers = {r["name"]: r["nummer"] for r in stats["spieler"]}
+    assert numbers == {
+        "Paul Leinmüller": "15",
+        "Lukas Stawinski": "12",  # 14 and 12 once each: tie, newest game wins
+        "Benedikt Kleber": "14",
+        "Anastasiia Pianykh": "5",  # 12 and 5: tie, newest wins
+        "Dragos Mihail Bilibau": "4",  # 4 twice
+        "Paul Leberle": "9",
+        "Emmanuel Terán-Tambaco": "7",
+        "Leon Truxa": "15",
+        "Oskar Berger": "13",
+        "Tobias Keller": "6",
+        "Anonyme Spieler": None,
+    }
+    assert logic.player_summary(stats, PAUL, None, U12_TEAM_NAME)["nummer"] == "15"
+
+
+def test_jersey_number_only_zero_and_ties():
+    pick = logic.pick_jersey_number
+    assert pick(["0", "0"]) == "0"  # never another number
+    assert pick([None, None]) is None
+    assert pick([]) is None
+    assert pick(["0", "7", "0"]) == "7"
+    assert pick(["12", "5"]) == "5"  # tie: most recent game
+    assert pick(["5", "12"]) == "12"
+    assert pick(["12", "12", "5", "0"]) == "12"  # most frequent beats most recent
+    assert pick(["12", "5", "12", "5", "0"]) == "5"  # tie again: newest non-zero
+    assert pick(["8", None, "0"]) == "8"
+
+
+def test_jersey_number_only_zero_in_box_scores(u12_matches):
+    """Leaving out the games with real numbers leaves "0" (no other number known)."""
+    stats = _u12_stats(u12_matches, skip={2909564, 2909580})
+    numbers = {r["name"]: r["nummer"] for r in stats["spieler"] if r["platz"]}
+    assert set(numbers.values()) == {"0"}
+
+
 def test_parse_league_scorers_latin1_and_anonymous_rows():
     page = _scorers()
     assert page["stand"] == "2026-12-12"

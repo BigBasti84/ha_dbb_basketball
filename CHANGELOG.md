@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.1] - 2026-12-13 – Real jersey numbers
+
+### Fixed
+
+- Jersey number (`nummer`) of a player: the DBB box scores often carry "0" as a placeholder. The number is now the most frequent non-zero number over all of the player's box scores (on a tie the one from the most recent game); "0" only if the player never had another number. Before, it was the number of the most recent game, so most players showed "0".
+
+### Dashboard notes
+
+- No new, renamed or removed entities.
+- Changed value: `nummer` in the `spieler` list of `sensor.slama_jama_u12_spielerstatistik` and the `nummer` attribute of `sensor.slama_jama_u12_spieler_schnitt` now show the real jersey number (e.g. Paul "15") instead of "0". "Anonyme Spieler" keeps `nummer` null.
+
 ## [0.2.0] - 2026-12-13 – Player statistics
 
 ### Added
