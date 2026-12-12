@@ -35,6 +35,26 @@
       },
       "spieltag": {
         "name": "Spieltag"
+      },
+      "spielerstatistik": {
+        "name": "Spielerstatistik"
+      },
+      "spieler_schnitt": {
+        "name": "Punkte pro Spiel"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Spieler",
+        "description": "Optional: die DBB-Personen-ID eines Spielers dieses Teams (player.person.id im Boxscore; sie bleibt über Saisons gleich). Legt den Sensor „Punkte pro Spiel“ für diesen Spieler an. Leer lassen, um ihn zu entfernen. Nur für Ligen mit Spielerstatistik.",
+        "data": {
+          "player_person_id": "Personen-ID des Spielers"
+        },
+        "data_description": {
+          "player_person_id": "Beispiel: 1090674. Speichern lädt den Eintrag neu."
+        }
       }
     }
   }

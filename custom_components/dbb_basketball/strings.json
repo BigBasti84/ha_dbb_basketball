@@ -35,6 +35,26 @@
       },
       "spieltag": {
         "name": "Matchday"
+      },
+      "spielerstatistik": {
+        "name": "Player statistics"
+      },
+      "spieler_schnitt": {
+        "name": "Points per game"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Player",
+        "description": "Optional: the DBB person ID of one player of this team (the box score's player.person.id; it stays the same across seasons). Adds the sensor \"Points per game\" for this player. Leave empty to remove it. Only used for leagues with player statistics.",
+        "data": {
+          "player_person_id": "Player person ID"
+        },
+        "data_description": {
+          "player_person_id": "Example: 1090674. Saving reloads the entry."
+        }
       }
     }
   }

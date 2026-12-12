@@ -1,4 +1,4 @@
-"""Sensors per team: standing, last game, next game, matchday."""
+"""Sensors per team: standing, last game, next game, matchday, player statistics."""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
+    SensorStateClass,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -59,6 +61,44 @@ def _next_kickoff(d: dict[str, Any]) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
+def _stats_attrs(d: dict[str, Any]) -> dict[str, Any]:
+    stats = d.get("statistik") or {}
+    return {
+        "spieler": stats.get("spieler") or [],
+        "stand": stats.get("stand"),
+        "quelle": stats.get("quelle"),
+    }
+
+
+_PLAYER_KEYS = (
+    "name",
+    "person_id",
+    "player_id",
+    "nummer",
+    "punkte",
+    "spiele",
+    "dreier",
+    "freiwuerfe",
+    "fouls",
+    "team_rang",
+    "liga_rang",
+    "liga_anzahl_spieler",
+    "letztes_spiel_punkte",
+    "letztes_spiel_datum",
+)
+
+
+def _player_info(d: dict[str, Any]) -> dict[str, Any]:
+    return (d.get("statistik") or {}).get("spieler_info") or {}
+
+
+def _player_attrs(d: dict[str, Any]) -> dict[str, Any]:
+    info = _player_info(d)
+    if "hinweis" in info:
+        return {"person_id": info.get("person_id"), "hinweis": info["hinweis"]}
+    return {key: info.get(key) for key in _PLAYER_KEYS}
+
+
 @dataclass(frozen=True, kw_only=True)
 class DbbSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any]
@@ -103,11 +143,50 @@ SENSORS: tuple[DbbSensorDescription, ...] = (
 )
 
 
+# Only for leagues with player statistics (statisticType != 0).
+STATS_SENSOR = DbbSensorDescription(
+    key="spielerstatistik",
+    translation_key="spielerstatistik",
+    icon="mdi:account-group",
+    value_fn=lambda d: (d.get("statistik") or {}).get("spiele_mit_statistik"),
+    attrs_fn=_stats_attrs,
+    unrecorded=frozenset({"spieler"}),
+)
+
+# Only when a player (person ID) is set in the options.
+PLAYER_SENSOR = DbbSensorDescription(
+    key="spieler_schnitt",
+    translation_key="spieler_schnitt",
+    icon="mdi:basketball-hoop",
+    native_unit_of_measurement="Pkt./Spiel",
+    state_class=SensorStateClass.MEASUREMENT,
+    suggested_display_precision=1,
+    value_fn=lambda d: _player_info(d).get("schnitt"),
+    attrs_fn=_player_attrs,
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: DbbConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(DbbSensor(coordinator, description) for description in SENSORS)
+    descriptions = list(SENSORS)
+    has_stats = bool((coordinator.data or {}).get("hat_statistik"))
+    if has_stats:
+        descriptions.append(STATS_SENSOR)
+        if coordinator.player_person_id is not None:
+            descriptions.append(PLAYER_SENSOR)
+    # Remove statistics entities that no longer apply (player option cleared,
+    # league without statistics), so they do not stay behind as unavailable.
+    registry = er.async_get(hass)
+    keys = {d.key for d in descriptions}
+    for extra in (STATS_SENSOR, PLAYER_SENSOR):
+        if extra.key in keys:
+            continue
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{coordinator.team_id}_{extra.key}")
+        if entity_id:
+            registry.async_remove(entity_id)
+    async_add_entities(DbbSensor(coordinator, description) for description in descriptions)
 
 
 class DbbSensor(CoordinatorEntity[DbbCoordinator], SensorEntity):

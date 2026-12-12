@@ -7,7 +7,7 @@ from typing import Any
 
 import aiohttp
 
-from .const import BASE_URL, REQUEST_TIMEOUT
+from .const import BASE_URL, REQUEST_TIMEOUT, SCORERS_URL
 
 
 class DbbApiError(Exception):
@@ -43,3 +43,18 @@ class DbbApi:
     async def table(self, liga_id: int) -> dict[str, Any]:
         """``data`` with ``tabelle`` (None where DBB publishes no table, e.g. U10)."""
         return await self._get(f"competition/table/id/{liga_id}")
+
+    async def boxscore(self, match_id: int) -> dict[str, Any]:
+        """``data`` of a game incl. ``matchBoxscore`` (None while no statistics are entered)."""
+        return await self._get(f"match/id/{match_id}/boxscore")
+
+    async def scorers_page(self, liga_id: int) -> tuple[bytes, str | None]:
+        """Raw HTML of the league's scorers page and its declared charset."""
+        url = SCORERS_URL.format(liga_id=liga_id)
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                resp = await self._session.get(url)
+                resp.raise_for_status()
+                return await resp.read(), getattr(resp, "charset", None)
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise DbbApiError(f"{url}: {err}") from err

@@ -11,6 +11,8 @@ basket difference over all games (not head-to-head), then by baskets scored.
 
 from __future__ import annotations
 
+import html
+import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -438,4 +440,307 @@ def build_state(
         "naechstes_spiel": next_game(matches, team_id, now),
         "spieltag": matchday_overview(matches, now.date()),
         "interval": next_interval(matches, now),
+    }
+
+
+# --------------------------------------------------------------------------- player statistics
+#
+# Source: the public box scores (``/rest/match/id/{matchId}/boxscore``) of the
+# team's games. Verified 2026-12-12: summing them per player gives exactly the
+# points/games of the DBB statistics page (statBesteWerfer) for league 53840.
+# Players without publication consent come as anonymous entries (playerId 0,
+# person id 0, names "***"); they are never identified, only summed up in one
+# row "Anonyme Spieler".
+
+ANONYMOUS_NAME = "Anonyme Spieler"
+STATS_SOURCE = "basketball-bund.net Boxscores"
+PLAYER_NOT_FOUND = "Spieler nicht gefunden"
+
+
+def league_has_statistics(league: dict[str, Any] | None) -> bool:
+    """True when DBB keeps player statistics for the league (``statisticType`` ≠ 0)."""
+    try:
+        return int((league or {}).get("statisticType") or 0) != 0
+    except (TypeError, ValueError):
+        return False
+
+
+def boxscore_games(matches: list[Match], team_id: int) -> list[Match]:
+    """The team's games that can have a box score (result entered, not cancelled)."""
+    return [m for m in team_games(matches, team_id) if m.has_result and not m.cancelled]
+
+
+def _num(value: Any) -> int:
+    try:
+        return int(round(float(value or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _made(stats: dict[str, Any], key: str) -> int:
+    return _num((stats.get(key) or {}).get("made"))
+
+
+def team_player_lines(boxscore: dict[str, Any] | None, team_id: int) -> list[dict[str, Any]] | None:
+    """The team's player lines of one box score (``data`` of the endpoint).
+
+    None when the game has no box score or no player lines for the team
+    (statistics not entered yet) or the team is not part of the game.
+    """
+    data = boxscore or {}
+    box = data.get("matchBoxscore")
+    if not box:
+        return None
+    if (data.get("homeTeam") or {}).get("teamPermanentId") == team_id:
+        side = "homePlayerStats"
+    elif (data.get("guestTeam") or {}).get("teamPermanentId") == team_id:
+        side = "guestPlayerStats"
+    else:
+        return None
+    lines = []
+    for raw in box.get(side) or []:
+        player = raw.get("player") or {}
+        person = player.get("person") or {}
+        person_id = _num(person.get("id"))
+        anonymous = bool(player.get("anonym") or person.get("anonym")) or person_id == 0
+        lines.append(
+            {
+                "anonym": anonymous,
+                "person_id": None if anonymous else person_id,
+                "player_id": None if anonymous else (_num(player.get("playerId")) or None),
+                "name": ANONYMOUS_NAME
+                if anonymous
+                else " ".join(p for p in (person.get("vorname"), person.get("nachname")) if p),
+                "nummer": None if anonymous else (str(player.get("no")).strip() if player.get("no") not in (None, "") else None),
+                "punkte": _num(raw.get("pts")),
+                "dreier": _made(raw, "threePoints"),
+                "fw_made": _made(raw, "onePoints"),
+                "fw_attempted": _num((raw.get("onePoints") or {}).get("attempted")),
+                "fouls": _num(raw.get("fouls")),
+                "vorname": None if anonymous else person.get("vorname"),
+                "nachname": None if anonymous else person.get("nachname"),
+            }
+        )
+    # An empty side (game not played or statistics not entered) counts as missing.
+    return lines or None
+
+
+def _schnitt(points: int, games: int) -> float | None:
+    return round(points / games, 1) if games else None
+
+
+def aggregate_player_stats(
+    games: list[tuple[Match, list[dict[str, Any]]]],
+    team_id: int,
+    person_id: int | None = None,
+) -> dict[str, Any]:
+    """Sum the box score lines of the team's games.
+
+    ``games``: (match, lines from ``team_player_lines``) for every game with a
+    box score. "Games" of a player = number of box scores he appears in.
+    Named players are sorted by points (then average, then name) and get a
+    team rank (equal points share the rank); the "Anonyme Spieler" row is
+    always last and has no rank.
+    """
+    ordered = sorted(games, key=lambda g: (g[0].day or date.min, g[0].kickoff or time.min, g[0].match_id))
+    totals: dict[Any, dict[str, Any]] = {}
+    for _match, lines in ordered:
+        anon_in_game = False
+        for line in lines:
+            key = "anonym" if line["anonym"] else line["person_id"]
+            row = totals.setdefault(
+                key,
+                {
+                    "name": line["name"],
+                    "nummer": None,
+                    "person_id": line["person_id"],
+                    "player_id": None,
+                    "vorname": None,
+                    "nachname": None,
+                    "spiele": 0,
+                    "punkte": 0,
+                    "dreier": 0,
+                    "fw_made": 0,
+                    "fw_attempted": 0,
+                    "fouls": 0,
+                },
+            )
+            if line["anonym"]:
+                if not anon_in_game:
+                    row["spiele"] += 1
+                    anon_in_game = True
+            else:
+                row["spiele"] += 1
+                row["name"] = line["name"] or row["name"]
+                row["nummer"] = line["nummer"] or row["nummer"]
+                row["player_id"] = line["player_id"] or row["player_id"]
+                row["vorname"] = line["vorname"] or row["vorname"]
+                row["nachname"] = line["nachname"] or row["nachname"]
+            for k in ("punkte", "dreier", "fw_made", "fw_attempted", "fouls"):
+                row[k] += line[k]
+
+    def out(row: dict[str, Any], rank: int | None, anonymous: bool) -> dict[str, Any]:
+        return {
+            "platz": rank,
+            "name": row["name"],
+            "nummer": row["nummer"],
+            "person_id": row["person_id"],
+            "spiele": row["spiele"],
+            "punkte": row["punkte"],
+            "schnitt": _schnitt(row["punkte"], row["spiele"]),
+            "dreier": row["dreier"],
+            "freiwuerfe": f"{row['fw_made']}/{row['fw_attempted']}",
+            "fouls": row["fouls"],
+            "ist_spieler": (not anonymous) and person_id is not None and row["person_id"] == person_id,
+        }
+
+    named = [r for k, r in totals.items() if k != "anonym"]
+    named.sort(key=lambda r: (-r["punkte"], -(_schnitt(r["punkte"], r["spiele"]) or 0), r["name"]))
+    spieler = []
+    rank = 0
+    last_points = None
+    for i, row in enumerate(named, 1):
+        if row["punkte"] != last_points:
+            rank, last_points = i, row["punkte"]
+        spieler.append(out(row, rank, False))
+    if "anonym" in totals:
+        spieler.append(out(totals["anonym"], None, True))
+
+    newest = ordered[-1][0] if ordered else None
+    players = {
+        k: {"player_id": r["player_id"], "vorname": r["vorname"], "nachname": r["nachname"]}
+        for k, r in totals.items()
+        if k != "anonym"
+    }
+    last_lines = ordered[-1][1] if ordered else []
+    last_points_player = None
+    if person_id is not None:
+        for line in last_lines:
+            if not line["anonym"] and line["person_id"] == person_id:
+                last_points_player = (last_points_player or 0) + line["punkte"]
+    return {
+        "spiele_mit_statistik": len(ordered),
+        "spieler": spieler,
+        "stand": newest.day.isoformat() if newest and newest.day else None,
+        "quelle": STATS_SOURCE,
+        "players": players,  # internal: person_id -> ids/names (not an attribute)
+        "letztes_spiel_punkte": last_points_player,
+        "letztes_spiel_datum": newest.day.isoformat() if newest and newest.day else None,
+    }
+
+
+# --------------------------------------------------------------------------- league scorers page
+
+_ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
+_CELL_RE = re.compile(r"<td[^>]*class=['\"]sportItem(?:Even|Odd)['\"][^>]*>(.*?)</td>", re.S | re.I)
+_STAND_RE = re.compile(r"Stand:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})")
+
+
+def _clean(cell: str) -> str:
+    text = html.unescape(re.sub(r"<[^>]+>", "", cell))
+    return " ".join(text.replace("\xa0", " ").split())
+
+
+def decode_page(body: bytes, charset: str | None) -> str:
+    """Decode the statistics page: declared charset, else latin-1 (DBB's old default)."""
+    for enc in (charset, "utf-8", "latin-1"):
+        if not enc:
+            continue
+        try:
+            return body.decode(enc)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return body.decode("latin-1", errors="replace")
+
+
+def parse_league_scorers(page: str) -> dict[str, Any]:
+    """Rows (Rang, Nachname, Vorname, Mannschaft, Punkte, Spiele, Schnitt) and "Stand"."""
+    rows = []
+    for tr in _ROW_RE.findall(page):
+        cells = [_clean(c) for c in _CELL_RE.findall(tr)]
+        if len(cells) != 7:
+            continue
+        try:
+            rank = int(cells[0].rstrip("."))
+            points = int(cells[4])
+            games = int(cells[5])
+            avg = float(cells[6].replace(",", "."))
+        except ValueError:
+            continue
+        rows.append(
+            {
+                "rang": rank,
+                "nachname": cells[1],
+                "vorname": cells[2],
+                "team": cells[3],
+                "punkte": points,
+                "spiele": games,
+                "schnitt": avg,
+            }
+        )
+    stand = None
+    found = _STAND_RE.search(page)
+    if found:
+        day, month, year = (int(x) for x in found.groups())
+        try:
+            stand = date(year, month, day).isoformat()
+        except ValueError:
+            stand = None
+    return {"rows": rows, "stand": stand}
+
+
+def _norm(text: str | None) -> str:
+    return " ".join((text or "").split()).casefold()
+
+
+def league_rank(
+    scorers: dict[str, Any] | None, nachname: str | None, vorname: str | None, team: str | None
+) -> tuple[int | None, int | None]:
+    """(rank, number of players on the page) of a player; rank None if not found."""
+    if not scorers:
+        return None, None
+    rows = scorers.get("rows") or []
+    for row in rows:
+        if (
+            _norm(row["nachname"]) == _norm(nachname)
+            and _norm(row["vorname"]) == _norm(vorname)
+            and _norm(row["team"]) == _norm(team)
+        ):
+            return row["rang"], len(rows)
+    return None, len(rows) if rows else None
+
+
+def player_summary(
+    stats: dict[str, Any] | None,
+    person_id: int,
+    scorers: dict[str, Any] | None = None,
+    team: str | None = None,
+) -> dict[str, Any]:
+    """State and attributes of the configured player (``spieler_schnitt``).
+
+    The league rank is looked up on the scorers page by surname, first name
+    and team name (the page has no player IDs).
+    """
+    stats = stats or {}
+    row = next((r for r in stats.get("spieler") or [] if r.get("ist_spieler")), None)
+    if row is None:
+        return {"schnitt": None, "person_id": person_id, "hinweis": PLAYER_NOT_FOUND}
+    info = (stats.get("players") or {}).get(person_id) or {}
+    rang, anzahl = league_rank(scorers, info.get("nachname"), info.get("vorname"), team)
+    return {
+        "schnitt": row["schnitt"],
+        "name": row["name"],
+        "person_id": person_id,
+        "player_id": info.get("player_id"),
+        "nummer": row["nummer"],
+        "punkte": row["punkte"],
+        "spiele": row["spiele"],
+        "dreier": row["dreier"],
+        "freiwuerfe": row["freiwuerfe"],
+        "fouls": row["fouls"],
+        "team_rang": row["platz"],
+        "liga_rang": rang,
+        "liga_anzahl_spieler": anzahl if rang is not None else None,
+        "letztes_spiel_punkte": stats.get("letztes_spiel_punkte"),
+        "letztes_spiel_datum": stats.get("letztes_spiel_datum"),
     }

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.0] - 2026-12-13 – Player statistics
+
+### Added
+
+- Player statistics from the DBB box scores for leagues with statistics (`statisticType` ≠ 0): new sensor `spielerstatistik` with all players of the team (points, games, average, threes, free throws, fouls, team rank). Anonymous players (no publication consent) are summed up in one row "Anonyme Spieler" and never identified. Verified against the DBB scorers page of league 53840.
+- Options flow (Configure): optional `player_person_id` (DBB person ID from the box score). When set, new sensor `spieler_schnitt` with the player's points per game, team rank and league rank (from the DBB scorers page). Saving the option reloads the entry.
+- Box scores of confirmed results are cached; unconfirmed games are re-read on each refresh. Box score or scorers page errors keep the last statistics and never make the other sensors unavailable.
+
+### Dashboard notes
+
+New entities (U12 entry "Slama Jama U12"; the U10 league has no statistics, so U10 gets no new entities):
+
+- `sensor.slama_jama_u12_spielerstatistik` – state: number of games with a box score (6 on 2026-12-13). Attributes: `spieler` (list, sorted by points: `platz`, `name`, `nummer`, `person_id`, `spiele`, `punkte`, `schnitt`, `dreier`, `freiwuerfe` "made/attempted", `fouls`, `ist_spieler`; the row "Anonyme Spieler" is always last with `platz`/`person_id`/`nummer` null; not recorded), `stand` (date of the newest game counted), `quelle`.
+- `sensor.slama_jama_u12_spieler_schnitt` – only when `player_person_id` is set (1090674 = Paul). State: points per game (unit `Pkt./Spiel`, 1 decimal, state_class measurement; 10.0 on 2026-12-13). Attributes: `name`, `person_id`, `player_id`, `nummer`, `punkte`, `spiele`, `dreier`, `freiwuerfe`, `fouls`, `team_rang`, `liga_rang`, `liga_anzahl_spieler`, `letztes_spiel_punkte` (null if he did not play), `letztes_spiel_datum`. If the player is in no box score: state unknown and only `person_id` + `hinweis` "Spieler nicht gefunden".
+- Note: the DBB box scores mostly carry jersey number "0", so `nummer` is often "0".
+- The 8 existing sensors are unchanged.
+
 ## [0.1.0] - 2026-12-12 – First release
 
 ### Added

@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from conftest import RECORDED, TZ, U10_LIGA, U10_TEAM, U12_LIGA, U12_TEAM, load, logic
+from conftest import FIXTURES, RECORDED, TZ, U10_LIGA, U10_TEAM, U12_LIGA, U12_TEAM, load, logic
 
 
 def test_parse_result():
@@ -161,3 +161,140 @@ def test_build_state(liga, team, official):
     assert state["liga_id"] == liga
     assert state["letztes_spiel"] and state["naechstes_spiel"]
     assert state["interval"] == logic.INTERVAL_WEEKEND
+
+
+# --------------------------------------------------------------------------- player statistics
+
+PAUL = 1090674
+U12_TEAM_NAME = "Slama Jama Gröbenzell 2"
+# Box scores recorded 2026-12-13 00:00 (matchdays 2, 3, 4, 5, 7, 8) and the
+# next game (matchday 9, not played yet: no box score).
+BOX_IDS = (2909554, 2909560, 2909564, 2909572, 2909580, 2909584)
+NO_BOX_ID = 2909589
+
+
+def _u12_stats(u12_matches, person_id=PAUL, skip=()):
+    games = []
+    for m in logic.boxscore_games(u12_matches, U12_TEAM):
+        if m.match_id in skip:
+            continue
+        lines = logic.team_player_lines(load(f"boxscore_{m.match_id}"), U12_TEAM)
+        if lines is not None:
+            games.append((m, lines))
+    return logic.aggregate_player_stats(games, U12_TEAM, person_id)
+
+
+def _scorers():
+    raw = (FIXTURES / f"statistik_{U12_LIGA}.html").read_bytes()
+    return logic.parse_league_scorers(logic.decode_page(raw, "UTF-8"))
+
+
+def test_league_has_statistics():
+    assert logic.league_has_statistics(load(f"table_{U12_LIGA}")["ligaData"])
+    assert not logic.league_has_statistics(load(f"table_{U10_LIGA}")["ligaData"])
+    assert not logic.league_has_statistics(None)
+
+
+def test_boxscore_games_are_played_games(u12_matches):
+    assert [m.match_id for m in logic.boxscore_games(u12_matches, U12_TEAM)] == list(BOX_IDS)
+
+
+def test_missing_boxscore_is_none():
+    assert logic.team_player_lines(load(f"boxscore_{NO_BOX_ID}"), U12_TEAM) is None
+    assert logic.team_player_lines({}, U12_TEAM) is None
+    # team not in the game
+    assert logic.team_player_lines(load(f"boxscore_{BOX_IDS[0]}"), 1) is None
+
+
+def test_aggregation_matches_league_page(u12_matches):
+    """Summed box scores give the statistics page's points/games per named player."""
+    stats = _u12_stats(u12_matches)
+    assert stats["spiele_mit_statistik"] == 6
+    assert stats["stand"] == "2026-12-06"
+    assert len(stats["spieler"]) == 11
+    mine = {r["name"]: (r["punkte"], r["spiele"]) for r in stats["spieler"] if r["platz"]}
+    page = {
+        f"{r['vorname']} {r['nachname']}": (r["punkte"], r["spiele"])
+        for r in _scorers()["rows"]
+        if r["team"] == U12_TEAM_NAME and "*" not in r["nachname"]
+    }
+    assert mine == page
+    assert mine["Lukas Stawinski"] == (57, 5)
+    points = [r["punkte"] for r in stats["spieler"] if r["platz"]]
+    assert points == sorted(points, reverse=True)
+
+
+def test_anonymous_players_one_row_last(u12_matches):
+    stats = _u12_stats(u12_matches)
+    anon = stats["spieler"][-1]
+    assert anon["name"] == "Anonyme Spieler"
+    assert anon["platz"] is None and anon["person_id"] is None and anon["nummer"] is None
+    assert anon["punkte"] == 39
+    assert not anon["ist_spieler"]
+    assert [r["name"] for r in stats["spieler"]].count("Anonyme Spieler") == 1
+    assert all("*" not in r["name"] for r in stats["spieler"])
+
+
+def test_configured_player(u12_matches):
+    stats = _u12_stats(u12_matches)
+    paul = [r for r in stats["spieler"] if r["ist_spieler"]]
+    assert len(paul) == 1
+    info = logic.player_summary(stats, PAUL, _scorers(), U12_TEAM_NAME)
+    assert info["schnitt"] == 10.0
+    assert info["name"] == "Paul Leinmüller"
+    assert info["player_id"] == 4529452
+    assert (info["punkte"], info["spiele"], info["dreier"], info["freiwuerfe"], info["fouls"]) == (40, 4, 5, "1/2", 1)
+    assert info["team_rang"] == 3
+    assert info["liga_rang"] == 13
+    assert info["liga_anzahl_spieler"] == 95
+    assert info["letztes_spiel_datum"] == "2026-12-06"
+    assert info["letztes_spiel_punkte"] == 17
+
+
+def test_configured_player_without_league_page(u12_matches):
+    info = logic.player_summary(_u12_stats(u12_matches), PAUL, None, U12_TEAM_NAME)
+    assert info["schnitt"] == 10.0
+    assert info["liga_rang"] is None and info["liga_anzahl_spieler"] is None
+
+
+def test_player_not_found(u12_matches):
+    stats = _u12_stats(u12_matches, person_id=1)
+    assert not any(r["ist_spieler"] for r in stats["spieler"])
+    info = logic.player_summary(stats, 1, _scorers(), U12_TEAM_NAME)
+    assert info["schnitt"] is None
+    assert info["hinweis"] == "Spieler nicht gefunden"
+
+
+def test_missing_boxscore_is_skipped(u12_matches):
+    """A game without a box score is left out; the rest still counts."""
+    stats = _u12_stats(u12_matches, skip={2909584})
+    assert stats["spiele_mit_statistik"] == 5
+    assert stats["stand"] == "2026-11-29"
+    info = logic.player_summary(stats, PAUL, None, U12_TEAM_NAME)
+    assert (info["punkte"], info["spiele"]) == (23, 3)
+
+
+def test_last_game_points_none_when_not_playing(u12_matches):
+    stats = _u12_stats(u12_matches, person_id=1105973)  # Paul Leberle: 3 of 6 games
+    played_last = any(
+        line["person_id"] == 1105973
+        for line in logic.team_player_lines(load("boxscore_2909584"), U12_TEAM)
+    )
+    assert (stats["letztes_spiel_punkte"] is None) is (not played_last)
+
+
+def test_parse_league_scorers_latin1_and_anonymous_rows():
+    page = _scorers()
+    assert page["stand"] == "2026-12-12"
+    assert len(page["rows"]) == 95
+    assert page["rows"][0]["rang"] == 1
+    assert any(r["nachname"] == "****" for r in page["rows"])
+    assert logic.league_rank(page, "****", "***", "TSV Olching")[0] == 2  # matching works on text only
+    # Same page delivered as latin-1 (DBB's former encoding)
+    text = (FIXTURES / f"statistik_{U12_LIGA}.html").read_text(encoding="utf-8")
+    latin = logic.decode_page(text.replace("UTF-8", "ISO-8859-1").encode("latin-1"), "ISO-8859-1")
+    rank, count = logic.league_rank(logic.parse_league_scorers(latin), "Leinmüller", "Paul", U12_TEAM_NAME)
+    assert (rank, count) == (13, 95)
+    # No charset declared and invalid UTF-8: falls back to latin-1
+    assert "Leinmüller" in logic.decode_page("Leinmüller".encode("latin-1"), None)
+    assert logic.parse_league_scorers("<html></html>") == {"rows": [], "stand": None}

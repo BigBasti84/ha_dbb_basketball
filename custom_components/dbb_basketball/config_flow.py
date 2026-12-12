@@ -6,17 +6,28 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_NAME
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import logic
 from .api import DbbApi, DbbApiError
-from .const import CONF_TEAM_ID, DOMAIN
+from .const import CONF_PLAYER_PERSON_ID, CONF_TEAM_ID, DOMAIN
 
 
 class DbbConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> DbbOptionsFlow:
+        return DbbOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -47,3 +58,27 @@ class DbbConfigFlow(ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+
+class DbbOptionsFlow(OptionsFlowWithReload):
+    """Optional player (DBB person ID from the box scores) for ``spieler_schnitt``.
+
+    Saving reloads the entry, so the sensor appears or disappears right away.
+    """
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            options = {}
+            if user_input.get(CONF_PLAYER_PERSON_ID):
+                options[CONF_PLAYER_PERSON_ID] = int(user_input[CONF_PLAYER_PERSON_ID])
+            return self.async_create_entry(data=options)
+
+        current = self.config_entry.options.get(CONF_PLAYER_PERSON_ID)
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_PLAYER_PERSON_ID, description={"suggested_value": current}
+                ): vol.All(vol.Coerce(int), vol.Range(min=1)),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
