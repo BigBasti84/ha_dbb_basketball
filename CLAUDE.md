@@ -59,7 +59,7 @@ If nothing changed for dashboards, write `- No entity changes.`
 6. Commit: `git commit -am "vX.Y.Z: <short summary>"`.
 7. Tag: `git tag vX.Y.Z` (tag = `v` + manifest version, exactly).
 8. Push branch and tag: `git push origin main && git push origin vX.Y.Z`.
-9. Check the Release workflow on GitHub succeeds; the release appears under Releases and the Marketplace offers it as an update (HA entity `update.dbb_basketball_update`).
+9. Check the Release workflow on GitHub succeeds; the release appears under Releases and the Marketplace offers it as an update (HA entity `update.dbb_basketball`).
 
 Never move or delete a tag that has already been pushed — release a new patch version instead.
 If the release workflow failed, fix the cause and re-run it via *Actions → Release → Run workflow* with the tag.
