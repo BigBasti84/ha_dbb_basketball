@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DBB team",
+        "description": "Enter the permanent DBB team ID. You find it in the team link on basketball-bund.net or in the REST data (teamPermanentId). One entry per team.",
+        "data": {
+          "team_id": "Team ID",
+          "name": "Name (optional)"
+        },
+        "data_description": {
+          "team_id": "Example: 313156 for Slama Jama Gröbenzell U12 (team 2).",
+          "name": "Device name; also used for the entity IDs. Default: team name and age group."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "basketball-bund.net could not be reached.",
+      "team_not_found": "No team with games in a league was found for this ID."
+    },
+    "abort": {
+      "already_configured": "This team is already set up."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "tabellenplatz": {
+        "name": "Standing"
+      },
+      "letztes_spiel": {
+        "name": "Last game"
+      },
+      "naechstes_spiel": {
+        "name": "Next game"
+      },
+      "spieltag": {
+        "name": "Matchday"
+      }
+    }
+  }
+}

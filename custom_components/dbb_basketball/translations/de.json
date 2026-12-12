@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DBB-Mannschaft",
+        "description": "Gib die feste DBB-Team-ID ein. Du findest sie im Team-Link auf basketball-bund.net oder in den REST-Daten (teamPermanentId). Ein Eintrag pro Mannschaft.",
+        "data": {
+          "team_id": "Team-ID",
+          "name": "Name (optional)"
+        },
+        "data_description": {
+          "team_id": "Beispiel: 313156 für Slama Jama Gröbenzell U12 (Team 2).",
+          "name": "Gerätename; wird auch für die Entitäts-IDs verwendet. Standard: Teamname und Altersklasse."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "basketball-bund.net ist nicht erreichbar.",
+      "team_not_found": "Für diese ID wurde keine Mannschaft mit Spielen in einer Liga gefunden."
+    },
+    "abort": {
+      "already_configured": "Diese Mannschaft ist bereits eingerichtet."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "tabellenplatz": {
+        "name": "Tabellenplatz"
+      },
+      "letztes_spiel": {
+        "name": "Letztes Spiel"
+      },
+      "naechstes_spiel": {
+        "name": "Nächstes Spiel"
+      },
+      "spieltag": {
+        "name": "Spieltag"
+      }
+    }
+  }
+}
