@@ -10,6 +10,7 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 - Changes and entity changes: `CHANGELOG.md` → `## [0.2.1]` → "Dashboard notes"
 - Home Assistant update entity: `update.dbb_basketball`
 - Tests: 32 unit tests (`tests/`) green (3 new for the jersey number rule). Only `logic.py` changed, so `tests_ha/` was not re-run.
+- Installed in HA (2026-12-13 00:25): OK – installed_version v0.2.1 via Marketplace, one restart (00:23, HA back 00:24:35, sensors updated 00:24:48). Release and Validate workflows green (Release run https://github.com/BigBasti84/ha_dbb_basketball/actions/runs/49039676628). `sensor.slama_jama_u12_spieler_schnitt` = 10.0, attribute `nummer` = "15" (was "0"); `sensor.slama_jama_u12_spielerstatistik` = 6 (stand 2026-12-06), `nummer` per player: Stawinski 12, Kleber 14, Leinmüller 15, Bilibau 4, Leberle 9, Pianykh 5, Terán-Tambaco 7, Truxa 15, Berger 13, Keller 6, "Anonyme Spieler" None – no named player with "0". All other values unchanged (points, games, average, threes, free throws, fouls, ranks, liga_rang 13 of 95, letztes_spiel_punkte 17; U12 5 / 86:14 / 2026-12-13 09:00 / 9; U10 4 / 40:64 / 2027-01-31 / 7). No system log entries from dbb_basketball. Paul's display reloaded via `input_button.display_neu_laden_paul` (00:25:31).
 
 ## Code requests
 
