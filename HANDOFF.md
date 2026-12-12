@@ -10,6 +10,7 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 - Changes and entity changes: `CHANGELOG.md` → `## [0.2.0]` → "Dashboard notes"
 - Home Assistant update entity: `update.dbb_basketball`
 - Tests: 29 unit tests (`tests/`) and 9 HA-core tests (`tests_ha/`, run locally with pytest-homeassistant-custom-component on HA 2026.2.3) green.
+- Installed in HA (2026-12-13 00:06): OK – installed_version v0.2.0 via Marketplace, one restart (00:05, HA back 00:05:57). Release and Validate workflows green (Release run https://github.com/BigBasti84/ha_dbb_basketball/actions/runs/49037927610). Option `player_person_id` = 1090674 set on the U12 entry `01M9P5Z34MSHTD3AWZPY796WRP` (U10 left empty). `sensor.slama_jama_u12_spielerstatistik` = 6 (stand 2026-12-06, 11 rows, matches the DBB scorers page; "Anonyme Spieler" 39 pts last), `sensor.slama_jama_u12_spieler_schnitt` = 10.0 Pkt./Spiel (punkte 40, spiele 4, dreier 5, freiwuerfe 1/2, fouls 1, team_rang 3, liga_rang 13 of 95, player_id 4529452, letztes_spiel_punkte 17 on 2026-12-06). No statistics entities for U10. The 8 existing sensors unchanged (U12 5 / 86:14 / 2026-12-13 09:00 / 9; U10 4 / 40:64 / 2027-01-31 / 7). No system log entries from dbb_basketball.
 
 ## Code requests
 
