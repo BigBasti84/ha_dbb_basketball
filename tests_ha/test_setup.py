@@ -47,6 +47,8 @@ def dbb_api(aioclient_mock):
             aioclient_mock.get(f"{BASE_URL}/{path}", text=(FIX / f"{name}.json").read_text(encoding="utf-8"))
     aioclient_mock.get(f"{BASE_URL}/team/id/999/matches", json={"status": "0", "data": {"team": None, "matches": []}})
     for box in FIX.glob("boxscore_*.json"):
+        if box.stem.count("_") != 1:
+            continue  # dated recordings (e.g. *_2026-12-13) are for the unit tests
         match_id = box.stem.split("_")[1]
         aioclient_mock.get(f"{BASE_URL}/match/id/{match_id}/boxscore", text=box.read_text(encoding="utf-8"))
     aioclient_mock.get(
@@ -146,6 +148,15 @@ async def test_u12_player_statistics(hass: HomeAssistant, dbb_api):
     assert paul.attributes["team_rang"] == 3
     assert paul.attributes["liga_rang"] == 13
     assert paul.attributes["player_id"] == 4529452
+    assert paul.attributes["letztes_spiel_status"] == "erfasst"
+    assert paul.attributes["statistik_ausstehend"] == []
+    assert (paul.attributes["dbb_punkte"], paul.attributes["dbb_spiele"], paul.attributes["dbb_stand"]) == (
+        40,
+        4,
+        "2026-12-12",
+    )
+    assert stats.attributes["ausstehend"] == 0
+    assert stats.attributes["ausstehend_spiele"] == []
 
     # the four existing sensors are unchanged
     assert hass.states.get("sensor.slama_jama_u12_tabellenplatz").state == "5"
@@ -179,6 +190,8 @@ async def test_boxscore_errors_keep_main_sensors(hass: HomeAssistant, aioclient_
     ):
         aioclient_mock.get(f"{BASE_URL}/{path}", text=(FIX / f"{name}.json").read_text(encoding="utf-8"))
     for box in FIX.glob("boxscore_*.json"):
+        if box.stem.count("_") != 1:
+            continue
         aioclient_mock.get(f"{BASE_URL}/match/id/{box.stem.split('_')[1]}/boxscore", status=500)
     aioclient_mock.get(SCORERS_URL.format(liga_id=53840), status=500)
     await _setup(hass, 313156, "Slama Jama U12", {CONF_PLAYER_PERSON_ID: 1090674})

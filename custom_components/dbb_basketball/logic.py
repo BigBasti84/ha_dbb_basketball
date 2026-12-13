@@ -29,6 +29,13 @@ INTERVAL_WEEKEND = timedelta(hours=2)
 INTERVAL_RESULTS_PENDING = timedelta(hours=1)
 RESULTS_PENDING_WINDOW = timedelta(hours=48)
 
+# Player statistics (box scores) have their own refresh schedule.
+STATS_PENDING_WINDOW = timedelta(days=14)  # incomplete box score of a younger game: "ausstehend"
+STATS_FRESH_WINDOW = timedelta(hours=48)
+STATS_INTERVAL_FRESH = timedelta(hours=1)  # a pending game started < 48 h ago
+STATS_INTERVAL_PENDING = timedelta(hours=3)  # any pending game
+STATS_INTERVAL_IDLE = timedelta(hours=24)  # safety refresh; new results trigger one anyway
+
 
 @dataclass(frozen=True)
 class Match:
@@ -647,6 +654,143 @@ def aggregate_player_stats(
     }
 
 
+# --------------------------------------------------------------------------- box score status
+#
+# DBB publishes box scores in steps: a template with all players at 0 points
+# can appear right after the game, the real numbers later (or never). Seen
+# 2026-12-13: today's game had an empty template while the statistics page
+# still counted 4 games for Paul; an old, never filled box score (matchday 4)
+# is counted by the page with 0 points per listed player.
+#
+# - complete: the team's player points add up to the team's own score, or
+#   the game was a forfeit (the page counts the roster with 0 points).
+# - pending ("ausstehend"): not complete and the game started less than
+#   14 days ago: not counted at all.
+# - otherwise counted as it is (an old incomplete box score).
+#
+# A game with a result but no box score yet counts as pending for 14 days
+# too (except forfeits, which may never get one); after that it is skipped.
+
+
+def own_score(m: Match, team_id: int) -> int | None:
+    return m.home_score if m.home_id == team_id else m.guest_score
+
+
+def boxscore_complete(m: Match, lines: list[dict[str, Any]] | None, team_id: int) -> bool:
+    if lines is None:
+        return False
+    if m.forfeit:
+        return True
+    own = own_score(m, team_id)
+    return own is not None and sum(line["punkte"] for line in lines) == own
+
+
+def boxscore_pending(
+    m: Match, lines: list[dict[str, Any]] | None, team_id: int, now: datetime
+) -> bool:
+    """True while the game's statistics are still expected (not counted yet)."""
+    if boxscore_complete(m, lines, team_id):
+        return False
+    if lines is None and m.forfeit:
+        return False
+    tz = now.tzinfo
+    assert tz is not None
+    kickoff = _kickoff_dt(m, tz)
+    return kickoff is not None and kickoff > now - STATS_PENDING_WINDOW
+
+
+def boxscore_needs_fetch(
+    m: Match,
+    cached: tuple[str | None, bool, list[dict[str, Any]] | None] | None,
+    team_id: int,
+) -> bool:
+    """Fetch a box score again unless it is complete and the match data is unchanged.
+
+    ``cached``: (result string, ``ergebnisbestaetigt``, team lines) stored when
+    the box score was fetched, or None if never fetched.
+    """
+    if cached is None:
+        return True
+    result, confirmed, lines = cached
+    if result != m.result or confirmed != m.confirmed:
+        return True
+    return not boxscore_complete(m, lines, team_id)
+
+
+def results_signature(matches: list[Match], team_id: int) -> tuple[tuple[Any, ...], ...]:
+    """The team's results; a change triggers a statistics refresh."""
+    return tuple(
+        (m.match_id, m.result, m.confirmed, m.cancelled)
+        for m in team_games(matches, team_id)
+        if m.has_result
+    )
+
+
+def pending_game(m: Match, team_id: int, tz: tzinfo) -> dict[str, Any]:
+    game = game_from_team_view(m, team_id, tz)
+    return {"datum": game["datum"], "gegner": game["gegner"], "ergebnis": game["ergebnis"]}
+
+
+def pending_games(
+    entries: list[tuple[Match, list[dict[str, Any]] | None]], team_id: int, now: datetime
+) -> list[Match]:
+    return [m for m, lines in entries if boxscore_pending(m, lines, team_id, now)]
+
+
+def stats_interval(pending: list[Match], now: datetime) -> timedelta:
+    """Refresh interval of the player statistics.
+
+    - hourly while a pending game started less than 48 h ago,
+    - every 3 h while any game is pending (up to 14 days),
+    - otherwise every 24 h (new results trigger a refresh on their own).
+    """
+    tz = now.tzinfo
+    assert tz is not None
+    if not pending:
+        return STATS_INTERVAL_IDLE
+    for m in pending:
+        kickoff = _kickoff_dt(m, tz)
+        if kickoff is not None and kickoff > now - STATS_FRESH_WINDOW:
+            return STATS_INTERVAL_FRESH
+    return STATS_INTERVAL_PENDING
+
+
+def build_statistics(
+    entries: list[tuple[Match, list[dict[str, Any]] | None]],
+    team_id: int,
+    person_id: int | None,
+    now: datetime,
+) -> dict[str, Any]:
+    """Player statistics from the fetched box scores, without pending games.
+
+    ``entries``: (match, team lines or None if no box score) for every game
+    from ``boxscore_games``.
+    """
+    tz = now.tzinfo
+    assert tz is not None
+    ordered = sorted(entries, key=lambda e: (e[0].day or date.min, e[0].kickoff or time.min, e[0].match_id))
+    pending = pending_games(ordered, team_id, now)
+    pending_ids = {m.match_id for m in pending}
+    counted = [(m, lines) for m, lines in ordered if m.match_id not in pending_ids and lines is not None]
+    stats = aggregate_player_stats(counted, team_id, person_id)
+    stats["ausstehend"] = len(pending)
+    stats["ausstehend_spiele"] = [pending_game(m, team_id, tz) for m in pending]
+
+    status = None
+    if person_id is not None and ordered:
+        latest, latest_lines = ordered[-1]
+        if latest.match_id in pending_ids:
+            status = "ausstehend"
+        elif latest_lines is not None and any(
+            not line["anonym"] and line["person_id"] == person_id for line in latest_lines
+        ):
+            status = "erfasst"
+        else:
+            status = "nicht gespielt"
+    stats["letztes_spiel_status"] = status
+    return stats
+
+
 # --------------------------------------------------------------------------- league scorers page
 
 _ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
@@ -718,14 +862,24 @@ def league_rank(
     if not scorers:
         return None, None
     rows = scorers.get("rows") or []
-    for row in rows:
+    row = scorer_row(scorers, nachname, vorname, team)
+    if row is not None:
+        return row["rang"], len(rows)
+    return None, len(rows) if rows else None
+
+
+def scorer_row(
+    scorers: dict[str, Any] | None, nachname: str | None, vorname: str | None, team: str | None
+) -> dict[str, Any] | None:
+    """The scorers page row of a player (matched by surname, first name and team)."""
+    for row in (scorers or {}).get("rows") or []:
         if (
             _norm(row["nachname"]) == _norm(nachname)
             and _norm(row["vorname"]) == _norm(vorname)
             and _norm(row["team"]) == _norm(team)
         ):
-            return row["rang"], len(rows)
-    return None, len(rows) if rows else None
+            return row
+    return None
 
 
 def player_summary(
@@ -745,6 +899,7 @@ def player_summary(
         return {"schnitt": None, "person_id": person_id, "hinweis": PLAYER_NOT_FOUND}
     info = (stats.get("players") or {}).get(person_id) or {}
     rang, anzahl = league_rank(scorers, info.get("nachname"), info.get("vorname"), team)
+    page_row = scorer_row(scorers, info.get("nachname"), info.get("vorname"), team) or {}
     return {
         "schnitt": row["schnitt"],
         "name": row["name"],
@@ -761,4 +916,11 @@ def player_summary(
         "liga_anzahl_spieler": anzahl if rang is not None else None,
         "letztes_spiel_punkte": stats.get("letztes_spiel_punkte"),
         "letztes_spiel_datum": stats.get("letztes_spiel_datum"),
+        "letztes_spiel_status": stats.get("letztes_spiel_status"),
+        "statistik_ausstehend": list(stats.get("ausstehend_spiele") or []),
+        # The DBB statistics page's values for the player, as a cross-check.
+        "dbb_punkte": page_row.get("punkte"),
+        "dbb_spiele": page_row.get("spiele"),
+        "dbb_schnitt": page_row.get("schnitt"),
+        "dbb_stand": (scorers or {}).get("stand"),
     }

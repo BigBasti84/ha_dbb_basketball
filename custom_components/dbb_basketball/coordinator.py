@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -19,6 +19,8 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class DbbCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """League data (results, table, matchdays) of one team."""
+
     config_entry: ConfigEntry
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -33,9 +35,11 @@ class DbbCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.api = DbbApi(async_get_clientsession(hass))
         person = entry.options.get(CONF_PLAYER_PERSON_ID)
         self.player_person_id: int | None = int(person) if person else None
-        # matchId -> (result confirmed when fetched, team player lines)
-        self._boxscores: dict[int, tuple[bool, list[dict[str, Any]]]] = {}
-        self._stats_warned = False
+        # Inputs of the statistics coordinator, set on every successful refresh.
+        self.liga_id: int | None = None
+        self.matches: list[logic.Match] = []
+        # Player statistics (only for leagues with statistics), see DbbStatsCoordinator.
+        self.stats: DbbStatsCoordinator | None = None
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
@@ -63,16 +67,71 @@ class DbbCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("%s: polling every %s", self.name, interval)
             self.update_interval = interval
         state["hat_statistik"] = logic.league_has_statistics(league)
-        if state["hat_statistik"]:
-            matches = logic.normalize_matches(schedule.get("matches"))
-            state["statistik"] = await self._async_statistics(liga_id, matches, state["team"])
+        self.liga_id = liga_id
+        self.matches = logic.normalize_matches(schedule.get("matches"))
         state["aktualisiert"] = now.isoformat()
         return state
 
-    async def _async_statistics(
-        self, liga_id: int, matches: list[logic.Match], team_name: str | None
-    ) -> dict[str, Any]:
-        """Player statistics from the box scores; never fails the main refresh."""
+
+class DbbStatsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Player statistics from the box scores, on their own schedule.
+
+    Box scores arrive later than results (and an empty template may come
+    first), so they are refreshed hourly/3-hourly while games are pending,
+    otherwise daily and whenever the league coordinator sees a new or changed
+    result of the team. Errors never fail this coordinator: the last
+    statistics are kept.
+    """
+
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, main: DbbCoordinator) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} {entry.title} statistics",
+            update_interval=logic.STATS_INTERVAL_IDLE,
+        )
+        self.main = main
+        self.team_id = main.team_id
+        self.player_person_id = main.player_person_id
+        # matchId -> (result string, confirmed, team player lines or None) when fetched
+        self._boxscores: dict[int, tuple[str | None, bool, list[dict[str, Any]] | None]] = {}
+        self._scorers: dict[str, Any] | None = None
+        self._stats_warned = False
+        self._signature: tuple[Any, ...] | None = None
+
+    @callback
+    def async_start(self) -> None:
+        """Follow the league coordinator: refresh when the team's results change."""
+        self._signature = logic.results_signature(self.main.matches, self.team_id)
+        self.config_entry.async_on_unload(self.main.async_add_listener(self._main_updated))
+
+    @callback
+    def _main_updated(self) -> None:
+        if not self.main.last_update_success:
+            return
+        signature = logic.results_signature(self.main.matches, self.team_id)
+        if signature != self._signature:
+            self._signature = signature
+            _LOGGER.debug("%s: team results changed, refreshing statistics", self.name)
+            self.config_entry.async_create_background_task(
+                self.hass, self.async_request_refresh(), f"{self.name} refresh"
+            )
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            return await self._async_statistics()
+        except Exception as err:  # noqa: BLE001 - statistics must never break the entry
+            _LOGGER.warning("%s: statistics update failed, keeping the last values (%s)", self.name, err)
+            return self.data or {"statistik": None}
+
+    async def _async_statistics(self) -> dict[str, Any]:
+        matches = self.main.matches
+        liga_id = self.main.liga_id
+        if liga_id is None or not matches:
+            return self.data or {"statistik": None}
         games = logic.boxscore_games(matches, self.team_id)
         wanted = {m.match_id for m in games}
         for match_id in list(self._boxscores):
@@ -80,18 +139,14 @@ class DbbCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 del self._boxscores[match_id]
         errors: list[str] = []
         for m in games:
-            cached = self._boxscores.get(m.match_id)
-            if cached is not None and cached[0]:
-                continue  # result confirmed when fetched: box score is final
+            if not logic.boxscore_needs_fetch(m, self._boxscores.get(m.match_id), self.team_id):
+                continue
             try:
-                data = await self.api.boxscore(m.match_id)
+                data = await self.main.api.boxscore(m.match_id)
             except DbbApiError as err:
                 errors.append(str(err))
                 continue
-            lines = logic.team_player_lines(data, self.team_id)
-            if lines is None:
-                continue  # statistics not entered yet; try again next refresh
-            self._boxscores[m.match_id] = (m.confirmed, lines)
+            self._boxscores[m.match_id] = (m.result, m.confirmed, logic.team_player_lines(data, self.team_id))
         if errors:
             if not self._stats_warned:
                 _LOGGER.warning(
@@ -104,17 +159,22 @@ class DbbCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             self._stats_warned = False
 
-        counted = [(m, self._boxscores[m.match_id][1]) for m in games if m.match_id in self._boxscores]
-        stats = logic.aggregate_player_stats(counted, self.team_id, self.player_person_id)
+        now = dt_util.now()
+        entries = [(m, self._boxscores[m.match_id][2]) for m in games if m.match_id in self._boxscores]
+        stats = logic.build_statistics(entries, self.team_id, self.player_person_id, now)
+        interval = logic.stats_interval(logic.pending_games(entries, self.team_id, now), now)
+        if interval != self.update_interval:
+            _LOGGER.debug("%s: statistics every %s", self.name, interval)
+            self.update_interval = interval
+
         if self.player_person_id is not None:
-            scorers = None
-            if any(r.get("ist_spieler") for r in stats["spieler"]):
-                try:
-                    body, charset = await self.api.scorers_page(liga_id)
-                    scorers = logic.parse_league_scorers(logic.decode_page(body, charset))
-                except DbbApiError as err:
-                    _LOGGER.debug("%s: league scorers page not available: %s", self.name, err)
+            try:
+                body, charset = await self.main.api.scorers_page(liga_id)
+                self._scorers = logic.parse_league_scorers(logic.decode_page(body, charset))
+            except DbbApiError as err:
+                _LOGGER.debug("%s: league scorers page not available: %s", self.name, err)
+            team_name = (self.main.data or {}).get("team")
             stats["spieler_info"] = logic.player_summary(
-                stats, self.player_person_id, scorers, team_name
+                stats, self.player_person_id, self._scorers, team_name
             )
-        return stats
+        return {"statistik": stats}

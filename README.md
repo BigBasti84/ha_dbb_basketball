@@ -31,8 +31,8 @@ Entity IDs are `sensor.<slug of the entry title>_<key>`, e.g. `sensor.slama_jama
 | `letztes_spiel` | own score first, e.g. `86:14` | `gegner`, `heimspiel`, `ausgang` (sieg/niederlage/unentschieden), `ergebnis_heim_gast`, `datum`, `bestaetigt`, `kampflos` |
 | `naechstes_spiel` | kickoff (timestamp) | `gegner`, `heimspiel`, `spieltag`, `datum`, `uhrzeit` |
 | `spieltag` | current matchday number | `spiele`, `spielfrei`, `vorheriger_spieltag` / `vorherige_spiele`, `naechster_spieltag` / `naechste_spiele` |
-| `spielerstatistik` (Player statistics) | number of games with a box score | `spieler` (list sorted by points: `platz`, `name`, `nummer`, `person_id`, `spiele`, `punkte`, `schnitt`, `dreier`, `freiwuerfe` "made/attempted", `fouls`, `ist_spieler`; one row "Anonyme Spieler" last), `stand`, `quelle` |
-| `spieler_schnitt` (Points per game) | points per game of the configured player (Pkt./Spiel) | `name`, `person_id`, `player_id`, `nummer`, `punkte`, `spiele`, `dreier`, `freiwuerfe`, `fouls`, `team_rang`, `liga_rang`, `liga_anzahl_spieler`, `letztes_spiel_punkte`, `letztes_spiel_datum`; `hinweis` "Spieler nicht gefunden" if the player is in no box score |
+| `spielerstatistik` (Player statistics) | number of games with a box score | `spieler` (list sorted by points: `platz`, `name`, `nummer`, `person_id`, `spiele`, `punkte`, `schnitt`, `dreier`, `freiwuerfe` "made/attempted", `fouls`, `ist_spieler`; one row "Anonyme Spieler" last), `stand` (newest counted game), `quelle`, `ausstehend` (number of pending games), `ausstehend_spiele` (list of `datum`, `gegner`, `ergebnis`) |
+| `spieler_schnitt` (Points per game) | points per game of the configured player (Pkt./Spiel) | `name`, `person_id`, `player_id`, `nummer`, `punkte`, `spiele`, `dreier`, `freiwuerfe`, `fouls`, `team_rang`, `liga_rang`, `liga_anzahl_spieler`, `letztes_spiel_punkte`, `letztes_spiel_datum` (latest game with counted statistics), `letztes_spiel_status` (erfasst / ausstehend / nicht gespielt), `statistik_ausstehend`, `dbb_punkte`, `dbb_spiele`, `dbb_schnitt`, `dbb_stand` (the DBB scorers page's values as a cross-check); `hinweis` "Spieler nicht gefunden" if the player is in no box score |
 
 ### Player statistics
 
@@ -47,8 +47,19 @@ in one row "Anonyme Spieler" (no rank, always last).
 ID): the `player.person.id` from the box score, which stays the same across seasons. The league
 rank (`liga_rang`, `liga_anzahl_spieler`) comes from the DBB scorers page
 (`statistik.do?reqCode=statBesteWerfer`), matched by name and team; it is empty when the page
-cannot be read. Box scores of confirmed results are cached; a failed box score request keeps the
-last statistics and does not affect the other sensors.
+cannot be read.
+
+DBB often publishes an empty box score template (all players 0 points) right after a game and
+the real numbers later, sometimes never. A box score is **complete** when the team's player
+points add up to its own score (forfeits count as they are). An incomplete box score of a game
+that started less than 14 days ago is **pending** ("ausstehend") and not counted at all; after
+14 days it counts as it is (listed players = games with 0 points), as on the DBB page.
+
+The statistics have their own refresh schedule, separate from the league data: hourly while a
+pending game started less than 48 h ago, every 3 h while any game is pending, otherwise daily
+and whenever the league refresh sees a new or changed result of the team. Only complete box
+scores whose result and confirmation are unchanged are not fetched again. Errors keep the last
+statistics and do not affect the other sensors.
 
 The current matchday is the latest one dated today or earlier (the most common date of its
 games; DBB matchday numbers are not chronological). Results appear as soon as they are entered,

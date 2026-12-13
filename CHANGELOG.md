@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.0] - 2026-12-13 – Pending box scores, own statistics schedule
+
+### Fixed
+
+- Empty box score templates no longer count: a box score is complete when the team's player points add up to the team's own score (forfeits count as they are). An incomplete box score of a game that started less than 14 days ago is "ausstehend" (pending) and not counted at all (no game, no points); after 14 days it counts as it is, matching the DBB statistics page. Example 2026-12-13: today's empty template made Paul 40 points in 5 games (8.0); now 40 in 4 games (10.0) until the real numbers arrive.
+- Changed results are re-read: a box score is fetched again when the match's result or confirmation changed (e.g. matchday 7, 57:58 → 0:20 forfeit) or while it is incomplete. Only complete box scores with unchanged match data are skipped.
+
+### Changed
+
+- Player statistics have their own refresh schedule, independent of the league data: hourly while a pending game started less than 48 h ago, every 3 h while any game is pending, otherwise every 24 h plus an immediate refresh when the league refresh sees a new or changed result of the team. Statistics errors keep the last statistics and never affect the other sensors. Each statistics refresh also reads the DBB scorers page.
+
+### Added
+
+- `spieler_schnitt` attributes `letztes_spiel_status`, `statistik_ausstehend`, `dbb_punkte`, `dbb_spiele`, `dbb_schnitt`, `dbb_stand`; `spielerstatistik` attributes `ausstehend`, `ausstehend_spiele`.
+
+### Dashboard notes
+
+- No new, renamed or removed entities. The 8 league sensors are unchanged.
+- `sensor.slama_jama_u12_spielerstatistik`: new attributes `ausstehend` (number of pending games, int) and `ausstehend_spiele` (list of `{datum: "YYYY-MM-DD", gegner, ergebnis: own score first}`). State = number of **counted** games (pending games excluded); `stand` = date of the newest counted game.
+- `sensor.slama_jama_u12_spieler_schnitt`: new attributes `letztes_spiel_status` ("erfasst" | "ausstehend" | "nicht gespielt"), `statistik_ausstehend` (same list as `ausstehend_spiele`), `dbb_punkte`, `dbb_spiele`, `dbb_schnitt`, `dbb_stand` (the DBB scorers page's values for the player and the page's "Stand" date; null if not found). Changed meaning: `letztes_spiel_punkte` / `letztes_spiel_datum` refer to the latest game with counted statistics while a newer one is pending; state, `punkte` and `spiele` exclude pending games.
+
 ## [0.2.1] - 2026-12-13 – Real jersey numbers
 
 ### Fixed

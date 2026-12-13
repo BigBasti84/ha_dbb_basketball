@@ -338,3 +338,180 @@ def test_parse_league_scorers_latin1_and_anonymous_rows():
     # No charset declared and invalid UTF-8: falls back to latin-1
     assert "Leinmüller" in logic.decode_page("Leinmüller".encode("latin-1"), None)
     assert logic.parse_league_scorers("<html></html>") == {"rows": [], "stand": None}
+
+
+# --------------------------------------------------------------------------- v0.3.0: pending box scores
+# Fixtures *_2026-12-13 recorded 2026-12-13 13:30: today's game (2909589,
+# 85:72, not confirmed) has an empty box score template; matchday 7 (2909580)
+# changed from 57:58 to a 0:20 forfeit.
+
+NOW13 = dt.datetime(2026, 12, 13, 13, 30, tzinfo=TZ)
+TODAY_ID = 2909589
+
+
+def _matches13():
+    return logic.normalize_matches(load(f"spielplan_{U12_LIGA}_2026-12-13")["matches"])
+
+
+def _box13(match_id):
+    """Newest recorded box score of a game (2026-12-13 recording where there is one)."""
+    dated = FIXTURES / f"boxscore_{match_id}_2026-12-13.json"
+    return load(dated.stem if dated.exists() else f"boxscore_{match_id}")
+
+
+def _entries13(matches, override=None):
+    override = override or {}
+    out = []
+    for m in logic.boxscore_games(matches, U12_TEAM):
+        data = override.get(m.match_id) or _box13(m.match_id)
+        out.append((m, logic.team_player_lines(data, U12_TEAM)))
+    return out
+
+
+def _scorers13():
+    raw = (FIXTURES / f"statistik_{U12_LIGA}_2026-12-13.html").read_bytes()
+    return logic.parse_league_scorers(logic.decode_page(raw, None))
+
+
+def _filled_today():
+    """Today's box score filled in: Paul 25 points, the rest 60, sum = 85."""
+    import copy
+
+    data = copy.deepcopy(_box13(TODAY_ID))
+    rows = data["matchBoxscore"]["homePlayerStats"]
+    rest = 60
+    for row in rows:
+        if row["player"]["person"]["id"] == PAUL:
+            row["pts"] = 25.0
+        elif rest:
+            row["pts"], rest = float(min(rest, 20)), rest - min(rest, 20)
+    return data
+
+
+def _by_id(matches, match_id):
+    return next(m for m in matches if m.match_id == match_id)
+
+
+def test_boxscore_complete_rules():
+    matches = _matches13()
+    today = _by_id(matches, TODAY_ID)
+    lines = logic.team_player_lines(_box13(TODAY_ID), U12_TEAM)
+    assert not logic.boxscore_complete(today, lines, U12_TEAM)  # 0 of 85
+    assert logic.boxscore_pending(today, lines, U12_TEAM, NOW13)
+    assert logic.boxscore_complete(today, logic.team_player_lines(_filled_today(), U12_TEAM), U12_TEAM)
+    # forfeits are complete as they are (roster with 0 points)
+    md2, md7 = _by_id(matches, 2909554), _by_id(matches, 2909580)
+    assert md2.forfeit and logic.boxscore_complete(md2, logic.team_player_lines(_box13(2909554), U12_TEAM), U12_TEAM)
+    assert md7.forfeit and logic.boxscore_complete(md7, logic.team_player_lines(_box13(2909580), U12_TEAM), U12_TEAM)
+    # matchday 4: never filled (0 of 40), older than 14 days -> counted as it is
+    md4 = _by_id(matches, 2909564)
+    md4_lines = logic.team_player_lines(_box13(2909564), U12_TEAM)
+    assert not logic.boxscore_complete(md4, md4_lines, U12_TEAM)
+    assert not logic.boxscore_pending(md4, md4_lines, U12_TEAM, NOW13)
+    # no box score yet: pending for 14 days, then skipped; forfeits never pending
+    assert logic.boxscore_pending(today, None, U12_TEAM, NOW13)
+    assert not logic.boxscore_pending(today, None, U12_TEAM, NOW13 + dt.timedelta(days=15))
+    assert not logic.boxscore_pending(md7, None, U12_TEAM, NOW13)
+
+
+def test_empty_template_of_today_is_pending():
+    """Paul = 40 / 4 / 10.0 as on the DBB page; today's game listed as pending."""
+    stats = logic.build_statistics(_entries13(_matches13()), U12_TEAM, PAUL, NOW13)
+    assert stats["spiele_mit_statistik"] == 6
+    assert stats["stand"] == "2026-12-06"
+    assert stats["ausstehend"] == 1
+    assert stats["ausstehend_spiele"] == [
+        {"datum": "2026-12-13", "gegner": "TuS Fürstenfeldbruck 3", "ergebnis": "85:72"}
+    ]
+    info = logic.player_summary(stats, PAUL, _scorers13(), U12_TEAM_NAME)
+    assert (info["schnitt"], info["punkte"], info["spiele"]) == (10.0, 40, 4)
+    assert info["letztes_spiel_status"] == "ausstehend"
+    assert info["letztes_spiel_punkte"] == 17 and info["letztes_spiel_datum"] == "2026-12-06"
+    assert info["statistik_ausstehend"] == stats["ausstehend_spiele"]
+    assert (info["dbb_punkte"], info["dbb_spiele"], info["dbb_schnitt"], info["dbb_stand"]) == (
+        40, 4, 10.0, "2026-12-13"
+    )
+    assert info["liga_rang"] == 13
+    # matchday 4 (empty, old) and matchday 2 (forfeit) count with 0 points
+    page = {
+        f"{r['vorname']} {r['nachname']}": (r["punkte"], r["spiele"])
+        for r in _scorers13()["rows"]
+        if r["team"] == U12_TEAM_NAME and "*" not in r["nachname"]
+    }
+    mine = {r["name"]: (r["punkte"], r["spiele"]) for r in stats["spieler"] if r["platz"]}
+    assert mine == page
+
+
+def test_filled_box_score_of_today_counts():
+    entries = _entries13(_matches13(), {TODAY_ID: _filled_today()})
+    stats = logic.build_statistics(entries, U12_TEAM, PAUL, NOW13)
+    assert stats["ausstehend"] == 0 and stats["ausstehend_spiele"] == []
+    assert stats["spiele_mit_statistik"] == 7
+    assert stats["stand"] == "2026-12-13"
+    info = logic.player_summary(stats, PAUL, None, U12_TEAM_NAME)
+    assert (info["punkte"], info["spiele"], info["schnitt"]) == (65, 5, 13.0)
+    assert info["letztes_spiel_status"] == "erfasst"
+    assert info["letztes_spiel_punkte"] == 25
+    assert info["dbb_punkte"] is None and info["dbb_stand"] is None
+
+
+def test_pending_game_older_than_14_days_counts_with_zero():
+    later = NOW13 + dt.timedelta(days=14, hours=1)
+    stats = logic.build_statistics(_entries13(_matches13()), U12_TEAM, PAUL, later)
+    assert stats["ausstehend"] == 0
+    info = logic.player_summary(stats, PAUL, None, U12_TEAM_NAME)
+    assert (info["punkte"], info["spiele"], info["schnitt"]) == (40, 5, 8.0)
+    assert info["letztes_spiel_status"] == "erfasst"
+    assert info["letztes_spiel_punkte"] == 0
+
+
+def test_status_not_played():
+    stats = logic.build_statistics(
+        _entries13(_matches13(), {TODAY_ID: _filled_today()}), U12_TEAM, 1105973, NOW13
+    )  # Paul Leberle is not in today's box score
+    played = any(
+        line["person_id"] == 1105973 for line in logic.team_player_lines(_filled_today(), U12_TEAM)
+    )
+    assert stats["letztes_spiel_status"] == ("erfasst" if played else "nicht gespielt")
+    assert logic.build_statistics([], U12_TEAM, PAUL, NOW13)["letztes_spiel_status"] is None
+    assert logic.build_statistics(_entries13(_matches13()), U12_TEAM, None, NOW13)["letztes_spiel_status"] is None
+
+
+def test_cache_refetch_rules(u12_matches):
+    old_md7 = _by_id(u12_matches, 2909580)  # 57:58 when v0.2.0 fetched it
+    new_md7 = _by_id(_matches13(), 2909580)  # now 0:20 forfeit
+    assert (old_md7.result, new_md7.result) == ("57:58", "0:20")
+    old_lines = logic.team_player_lines(load("boxscore_2909580"), U12_TEAM)
+    cached = (old_md7.result, old_md7.confirmed, old_lines)
+    assert logic.boxscore_needs_fetch(new_md7, cached, U12_TEAM)  # result changed
+    # complete and unchanged: skipped
+    new_lines = logic.team_player_lines(_box13(2909580), U12_TEAM)
+    assert not logic.boxscore_needs_fetch(new_md7, (new_md7.result, new_md7.confirmed, new_lines), U12_TEAM)
+    md8 = _by_id(_matches13(), 2909584)
+    md8_lines = logic.team_player_lines(_box13(2909584), U12_TEAM)
+    assert not logic.boxscore_needs_fetch(md8, (md8.result, md8.confirmed, md8_lines), U12_TEAM)
+    assert logic.boxscore_needs_fetch(md8, (md8.result, not md8.confirmed, md8_lines), U12_TEAM)
+    # never fetched, pending (incomplete) or no box score: fetch
+    today = _by_id(_matches13(), TODAY_ID)
+    assert logic.boxscore_needs_fetch(today, None, U12_TEAM)
+    today_lines = logic.team_player_lines(_box13(TODAY_ID), U12_TEAM)
+    assert logic.boxscore_needs_fetch(today, (today.result, today.confirmed, today_lines), U12_TEAM)
+    assert logic.boxscore_needs_fetch(today, (today.result, today.confirmed, None), U12_TEAM)
+
+
+def test_results_signature_changes(u12_matches):
+    assert logic.results_signature(u12_matches, U12_TEAM) != logic.results_signature(_matches13(), U12_TEAM)
+    assert logic.results_signature(_matches13(), U12_TEAM) == logic.results_signature(_matches13(), U12_TEAM)
+
+
+def test_stats_interval():
+    matches = _matches13()
+    today = _by_id(matches, TODAY_ID)
+    assert logic.stats_interval([], NOW13) == dt.timedelta(hours=24)
+    assert logic.stats_interval([today], NOW13) == dt.timedelta(hours=1)
+    assert logic.stats_interval([today], NOW13 + dt.timedelta(hours=43)) == dt.timedelta(hours=1)  # kickoff 09:00, 47 h later
+    assert logic.stats_interval([today], NOW13 + dt.timedelta(hours=45)) == dt.timedelta(hours=3)
+    assert logic.stats_interval([today], NOW13 + dt.timedelta(days=10)) == dt.timedelta(hours=3)
+    pending = logic.pending_games(_entries13(matches), U12_TEAM, NOW13)
+    assert [m.match_id for m in pending] == [TODAY_ID]
+    assert logic.pending_games(_entries13(matches), U12_TEAM, NOW13 + dt.timedelta(days=15)) == []
