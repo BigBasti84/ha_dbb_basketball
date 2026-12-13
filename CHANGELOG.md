@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.4.1] - 2026-12-13 – Live game with the app's real Match/MatchBoxscore queries
+
+### Changed
+
+- Live game: the status now comes from the app's real `Match` query (recorded during a live game on 2026-12-13), polled every 60 s like the app; the unverified `MatchesStatus` query and the `teamSchedule` fallback for live are gone. `MatchBoxscore` (whole game, `periods: []`) is also read every 60 s, but only parsed again when the completed periods, the status or the total score changed.
+- `MatchBoxscore` uses the app's real query (with `$periods` and the full stats incl. `fouls`); the statistics of the latest game use it too.
+- Statistics refresh right after a game: when the team's match turns `FINISHED` (final whistle) and once more at `CLOSED` (was: only 15 min after CLOSED). After `CLOSED` the match is not polled any more; `beendet` stays for 2 h.
+
+### Added
+
+- `live_spiel` attributes `restzeit` (game clock "M:SS" from `timeStatus.time`), `viertel_text` ("Viertel 4 · 0:48" while running, "Ende" after the game), `abgeschlossene_viertel`, `stand_nach_viertel` (the period the score belongs to: with a free account score and box score update only at the end of each period).
+- `spieler_fouls` now has a value: the configured player's fouls from the box score.
+- Unit tests on the recorded live game (LIVE / FINISHED / CLOSED, whole game and per-period box score, change detection, statistics trigger).
+
+### Fixed
+
+- The v0.4.0 note "the app's `MatchBoxscore` query has only points (no fouls)" was wrong: the recorded query has `fouls` for every player.
+
+### Dashboard notes
+
+- `sensor.slama_jama_u12_live_spiel` / `sensor.slama_jama_u10_live_spiel`: new attributes `restzeit` ("M:SS" or null), `viertel_text` (e.g. "Viertel 4 · 0:48" while `laeuft`, "Ende" when `beendet`, null before the game), `abgeschlossene_viertel` (int), `stand_nach_viertel` (int or null; the score `spielstand` refers to the end of this period, e.g. 3 while period 4 is running).
+- Changed: `viertel_ergebnisse` is now a list of `{viertel, eigene, gegner}` (own score first; was `{viertel, heim, gast}`). `spieler_fouls` now has a value (was always null). `status_roh` values seen: `NOT_STARTED`, `LIVE`, `FINISHED`, `CLOSED`. `beendet` now starts at `FINISHED` (final whistle, final score), about 2 min before `CLOSED`.
+- Unchanged: states `kein_spiel` / `vor_spiel` / `laeuft` / `beendet`, the other attributes, `binary_sensor.slama_jama_u12_spiel_laeuft` / `binary_sensor.slama_jama_u10_spiel_laeuft`. Without an account still `kein_spiel` with `fehler`.
+
 ## [0.4.0] - 2026-12-13 – DBB.Scores scoresheet statistics and live game
 
 ### Added

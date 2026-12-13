@@ -1,0 +1,702 @@
+{
+ "operationName": "MatchBoxscore",
+ "variables": {
+  "matchFid": "2909730",
+  "projectKey": "dbbBY",
+  "periods": [
+   1
+  ]
+ },
+ "query": "query MatchBoxscore($matchFid: String!, $projectKey: String!, $periods: [Int!]) {\n  matchBy(fid: $matchFid, projectKey: $projectKey) {\n    events(filter: {type: MATCH, codes: [EOQ, EOM]}) {\n      payload {\n        ... on MatchPayload {\n          period\n          __typename\n        }\n        __typename\n      }\n      __typename\n    }\n    boxscore(periods: $periods) {\n      homeTeam {\n        team {\n          fid\n          name\n          logo\n          __typename\n        }\n        stats {\n          timePlayed\n          points\n          inArcThrowsMade\n          inArcThrowsFailed\n          outArcThrowsMade\n          outArcThrowsFailed\n          freeThrowsMade\n          freeThrowsFailed\n          offensiveRebounds\n          defensiveRebounds\n          assists\n          turnovers\n          steals\n          blocks\n          receivedBlocks\n          fouls\n          receivedFouls\n          fibaRating\n          plusMinus\n          __typename\n        }\n        players {\n          player {\n            fid\n            name\n            lastName\n            number\n            teamFid\n            starting\n            __typename\n          }\n          stats {\n            timePlayed\n            points\n            inArcThrowsMade\n            inArcThrowsFailed\n            outArcThrowsMade\n            outArcThrowsFailed\n            freeThrowsMade\n            freeThrowsFailed\n            offensiveRebounds\n            defensiveRebounds\n            assists\n            turnovers\n            steals\n            blocks\n            receivedBlocks\n            fouls\n            receivedFouls\n            fibaRating\n            plusMinus\n            __typename\n          }\n          __typename\n        }\n        totals {\n          timePlayed\n          points\n          inArcThrowsMade\n          inArcThrowsFailed\n          outArcThrowsMade\n          outArcThrowsFailed\n          freeThrowsMade\n          freeThrowsFailed\n          offensiveRebounds\n          defensiveRebounds\n          assists\n          turnovers\n          steals\n          blocks\n          receivedBlocks\n          fouls\n          receivedFouls\n          fibaRating\n          plusMinus\n          __typename\n        }\n        __typename\n      }\n      awayTeam {\n        team {\n          fid\n          name\n          logo\n          __typename\n        }\n        stats {\n          timePlayed\n          points\n          inArcThrowsMade\n          inArcThrowsFailed\n          outArcThrowsMade\n          outArcThrowsFailed\n          freeThrowsMade\n          freeThrowsFailed\n          offensiveRebounds\n          defensiveRebounds\n          assists\n          turnovers\n          steals\n          blocks\n          receivedBlocks\n          fouls\n          receivedFouls\n          fibaRating\n          plusMinus\n          __typename\n        }\n        players {\n          player {\n            fid\n            name\n            lastName\n            number\n            teamFid\n            starting\n            __typename\n          }\n          stats {\n            timePlayed\n            points\n            inArcThrowsMade\n            inArcThrowsFailed\n            outArcThrowsMade\n            outArcThrowsFailed\n            freeThrowsMade\n            freeThrowsFailed\n            offensiveRebounds\n            defensiveRebounds\n            assists\n            turnovers\n            steals\n            blocks\n            receivedBlocks\n            fouls\n            receivedFouls\n            fibaRating\n            plusMinus\n            __typename\n          }\n          __typename\n        }\n        totals {\n          timePlayed\n          points\n          inArcThrowsMade\n          inArcThrowsFailed\n          outArcThrowsMade\n          outArcThrowsFailed\n          freeThrowsMade\n          freeThrowsFailed\n          offensiveRebounds\n          defensiveRebounds\n          assists\n          turnovers\n          steals\n          blocks\n          receivedBlocks\n          fouls\n          receivedFouls\n          fibaRating\n          plusMinus\n          __typename\n        }\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}",
+ "response": {
+  "data": {
+   "matchBy": [
+    {
+     "events": [
+      {
+       "payload": {
+        "period": 1,
+        "__typename": "MatchPayload"
+       },
+       "__typename": "Event"
+      },
+      {
+       "payload": {
+        "period": 2,
+        "__typename": "MatchPayload"
+       },
+       "__typename": "Event"
+      },
+      {
+       "payload": {
+        "period": 3,
+        "__typename": "MatchPayload"
+       },
+       "__typename": "Event"
+      }
+     ],
+     "boxscore": {
+      "homeTeam": {
+       "team": {
+        "fid": "446644",
+        "name": "Puchheim 46ers",
+        "logo": "https://www.basketball-bund.net/media/team/165519/logo",
+        "__typename": "Team"
+       },
+       "stats": {
+        "timePlayed": 0,
+        "points": 0,
+        "inArcThrowsMade": 0,
+        "inArcThrowsFailed": 0,
+        "outArcThrowsMade": 0,
+        "outArcThrowsFailed": 0,
+        "freeThrowsMade": 0,
+        "freeThrowsFailed": 0,
+        "offensiveRebounds": 0,
+        "defensiveRebounds": 0,
+        "assists": 0,
+        "turnovers": 0,
+        "steals": 0,
+        "blocks": 0,
+        "receivedBlocks": 0,
+        "fouls": 0,
+        "receivedFouls": 0,
+        "fibaRating": 0,
+        "plusMinus": 0,
+        "__typename": "BoxscoreStats"
+       },
+       "players": [
+        {
+         "player": {
+          "fid": "4452068",
+          "name": null,
+          "lastName": null,
+          "number": "8",
+          "teamFid": "446644",
+          "starting": false,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 86,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": 0,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4452063",
+          "name": null,
+          "lastName": null,
+          "number": "12",
+          "teamFid": "446644",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 495,
+          "points": 4,
+          "inArcThrowsMade": 2,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 4,
+          "plusMinus": 12,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4452058",
+          "name": null,
+          "lastName": null,
+          "number": "11",
+          "teamFid": "446644",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 600,
+          "points": 5,
+          "inArcThrowsMade": 1,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 1,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 5,
+          "plusMinus": 15,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4502951",
+          "name": null,
+          "lastName": null,
+          "number": "15",
+          "teamFid": "446644",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 211,
+          "points": 2,
+          "inArcThrowsMade": 1,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 2,
+          "plusMinus": 6,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4452064",
+          "name": null,
+          "lastName": null,
+          "number": "9",
+          "teamFid": "446644",
+          "starting": false,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 389,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": 9,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4452059",
+          "name": null,
+          "lastName": null,
+          "number": "4",
+          "teamFid": "446644",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 252,
+          "points": 2,
+          "inArcThrowsMade": 1,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 2,
+          "plusMinus": 6,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4481871",
+          "name": null,
+          "lastName": null,
+          "number": "6",
+          "teamFid": "446644",
+          "starting": null,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 262,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": 9,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4452067",
+          "name": null,
+          "lastName": null,
+          "number": "10",
+          "teamFid": "446644",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 600,
+          "points": 8,
+          "inArcThrowsMade": 3,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 2,
+          "freeThrowsFailed": 1,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 1,
+          "fibaRating": 8,
+          "plusMinus": 15,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4538492",
+          "name": null,
+          "lastName": null,
+          "number": "13",
+          "teamFid": "446644",
+          "starting": null,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 105,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": 3,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        }
+       ],
+       "totals": {
+        "timePlayed": 3000,
+        "points": 21,
+        "inArcThrowsMade": 8,
+        "inArcThrowsFailed": 0,
+        "outArcThrowsMade": 1,
+        "outArcThrowsFailed": 0,
+        "freeThrowsMade": 2,
+        "freeThrowsFailed": 1,
+        "offensiveRebounds": 0,
+        "defensiveRebounds": 0,
+        "assists": 0,
+        "turnovers": 0,
+        "steals": 0,
+        "blocks": 0,
+        "receivedBlocks": 0,
+        "fouls": 0,
+        "receivedFouls": 1,
+        "fibaRating": 21,
+        "plusMinus": 75,
+        "__typename": "BoxscoreStats"
+       },
+       "__typename": "TeamBoxscore"
+      },
+      "awayTeam": {
+       "team": {
+        "fid": "460008",
+        "name": "SV Mammendorf 2",
+        "logo": "https://www.basketball-bund.net/media/team/318404/logo",
+        "__typename": "Team"
+       },
+       "stats": {
+        "timePlayed": 0,
+        "points": 0,
+        "inArcThrowsMade": 0,
+        "inArcThrowsFailed": 0,
+        "outArcThrowsMade": 0,
+        "outArcThrowsFailed": 0,
+        "freeThrowsMade": 0,
+        "freeThrowsFailed": 0,
+        "offensiveRebounds": 0,
+        "defensiveRebounds": 0,
+        "assists": 0,
+        "turnovers": 0,
+        "steals": 0,
+        "blocks": 0,
+        "receivedBlocks": 0,
+        "fouls": 0,
+        "receivedFouls": 0,
+        "fibaRating": 0,
+        "plusMinus": 0,
+        "__typename": "BoxscoreStats"
+       },
+       "players": [
+        {
+         "player": {
+          "fid": "4449538",
+          "name": null,
+          "lastName": null,
+          "number": "15",
+          "teamFid": "460008",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 600,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": -15,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4449541",
+          "name": null,
+          "lastName": null,
+          "number": "7",
+          "teamFid": "460008",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 179,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": -4,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4537649",
+          "name": null,
+          "lastName": null,
+          "number": "4",
+          "teamFid": "460008",
+          "starting": null,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 284,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": -9,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4449507",
+          "name": null,
+          "lastName": null,
+          "number": "10",
+          "teamFid": "460008",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 600,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 1,
+          "receivedFouls": 0,
+          "fibaRating": -1,
+          "plusMinus": -15,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4449503",
+          "name": null,
+          "lastName": null,
+          "number": "12",
+          "teamFid": "460008",
+          "starting": null,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 421,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 1,
+          "receivedFouls": 0,
+          "fibaRating": -1,
+          "plusMinus": -11,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4449515",
+          "name": null,
+          "lastName": null,
+          "number": "6",
+          "teamFid": "460008",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 316,
+          "points": 0,
+          "inArcThrowsMade": 0,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 0,
+          "plusMinus": -6,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        },
+        {
+         "player": {
+          "fid": "4449525",
+          "name": null,
+          "lastName": null,
+          "number": "14",
+          "teamFid": "460008",
+          "starting": true,
+          "__typename": "Player"
+         },
+         "stats": {
+          "timePlayed": 600,
+          "points": 6,
+          "inArcThrowsMade": 3,
+          "inArcThrowsFailed": 0,
+          "outArcThrowsMade": 0,
+          "outArcThrowsFailed": 0,
+          "freeThrowsMade": 0,
+          "freeThrowsFailed": 0,
+          "offensiveRebounds": 0,
+          "defensiveRebounds": 0,
+          "assists": 0,
+          "turnovers": 0,
+          "steals": 0,
+          "blocks": 0,
+          "receivedBlocks": 0,
+          "fouls": 0,
+          "receivedFouls": 0,
+          "fibaRating": 6,
+          "plusMinus": -15,
+          "__typename": "BoxscoreStats"
+         },
+         "__typename": "PlayerBoxscore"
+        }
+       ],
+       "totals": {
+        "timePlayed": 3000,
+        "points": 6,
+        "inArcThrowsMade": 3,
+        "inArcThrowsFailed": 0,
+        "outArcThrowsMade": 0,
+        "outArcThrowsFailed": 0,
+        "freeThrowsMade": 0,
+        "freeThrowsFailed": 0,
+        "offensiveRebounds": 0,
+        "defensiveRebounds": 0,
+        "assists": 0,
+        "turnovers": 0,
+        "steals": 0,
+        "blocks": 0,
+        "receivedBlocks": 0,
+        "fouls": 2,
+        "receivedFouls": 0,
+        "fibaRating": 4,
+        "plusMinus": -75,
+        "__typename": "BoxscoreStats"
+       },
+       "__typename": "TeamBoxscore"
+      },
+      "__typename": "Boxscore"
+     },
+     "__typename": "Match"
+    }
+   ]
+  }
+ },
+ "recorded": "2026-12-13T14:14:35+01:00",
+ "note": "U14 game Puchheim 46ers vs SV Mammendorf 2 while LIVE in period 4; free account; player names removed"
+}

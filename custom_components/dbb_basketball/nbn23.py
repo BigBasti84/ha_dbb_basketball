@@ -237,17 +237,16 @@ class Nbn23Account:
             q.GET_PLAYER_INFO,
         )
 
-    async def match_boxscore(self, match_fid: str) -> dict[str, Any]:
+    async def match_boxscore(self, match_fid: str, periods: list[int] | None = None) -> dict[str, Any]:
+        """Box score of a match; ``periods`` [] = whole game, [1] = period 1 (as the app)."""
         return await self.async_query(
-            "MatchBoxscore", {"matchFid": match_fid, "projectKey": PROJECT_KEY}, q.MATCH_BOXSCORE
+            "MatchBoxscore",
+            {"matchFid": match_fid, "projectKey": PROJECT_KEY, "periods": list(periods or [])},
+            q.MATCH_BOXSCORE,
         )
 
-    async def matches_status(self, match_fid: str) -> dict[str, Any]:
-        # MatchKeys fields are not visible in the app bundle (Hermes bytecode);
-        # {fid, projectKey} is the likely shape. The caller falls back to
-        # teamSchedule on a GraphQL error.
+    async def match(self, match_fid: str) -> dict[str, Any]:
+        """Live status of a match (``Match``, polled every 60 s by the app)."""
         return await self.async_query(
-            "MatchesStatus",
-            {"keys": [{"fid": match_fid, "projectKey": PROJECT_KEY}]},
-            q.MATCHES_STATUS,
+            "Match", {"matchFid": match_fid, "projectKey": PROJECT_KEY, "lang": "en"}, q.MATCH
         )

@@ -1,9 +1,10 @@
 """DBB.Scores (NBN23) parsing, statistics, live state and windows (HA-free).
 
 Fixtures ``nbn23_*_2026-12-13.json`` were recorded with the app on
-2026-12-13 13:56 (sanitized: no tokens, no photos). ``BoxscoresByTeam`` and
-``MatchBoxscore`` answers are not recorded; the tests build them in the
-shape of the app's query (``nbn23_queries.py``).
+2026-12-13 13:56 (sanitized: no tokens, no photos). ``nbn23_live_*`` were
+recorded during a real live game 2026-12-13 14:14-14:25 (player names
+removed). ``BoxscoresByTeam`` answers are not recorded; the tests build them
+in the shape of the app's query (``nbn23_queries.py``).
 """
 
 import datetime as dt
@@ -220,38 +221,179 @@ def test_live_interval():
     assert nl.next_live_interval([], after, False) == dt.timedelta(hours=6)
 
 
-def test_live_attributes_from_schedule(u12_schedule):
-    entry = nl.match_status_entry(u12_schedule, "2909589")
-    players = nl.boxscore_players(_box([(PAUL_U12, "Paul", "Leinmüller", "15", 25)]), home=True)
-    attrs = nl.live_attributes(entry, entry, U12_FID, players, PAUL_U12)
-    assert attrs["heimspiel"] is True
-    assert attrs["gegner"] == "TuS Fürstenfeldbruck 3"
-    assert attrs["spielstand"] == "85:72"
-    assert (attrs["punkte_heim"], attrs["punkte_gast"]) == (85, 72)
-    assert attrs["periodenzahl"] == 8
-    assert attrs["status_roh"] == "CLOSED"
-    assert attrs["spieler_punkte"] == 25 and attrs["spieler_fouls"] is None
-    assert len(attrs["viertel_ergebnisse"]) == 8
+# Real live game 2026-12-13 (U14 Puchheim 46ers vs SV Mammendorf 2), free account.
+LIVE_MATCH = "2909730"
+PUCHHEIM, MAMMENDORF = "446644", "460008"
+PUCHHEIM_12 = "4452063"  # number 12: 10 points, 3 fouls after period 3
 
 
-def test_live_attributes_away_game_from_status(u12_schedule):
-    sched = nl.match_status_entry(u12_schedule, "2909634")  # away at TuS Fürstenfeldbruck 3
-    status = {
-        "data": {
-            "matchesBy": [
-                {
-                    "fid": "2909634",
-                    "scores": {"total": {"homeScore": 10, "awayScore": 14}, "partials": []},
-                    "timeStatus": {"status": "IN_PROGRESS", "period": 3, "time": 312},
-                }
-            ]
-        }
+def live(name):
+    return nbn(f"live_{name}")
+
+
+def test_live_fixtures_use_the_queries_of_the_integration():
+    nq = _load_queries()
+    for name in ("match_live_2909730", "match_finished_2909730", "match_closed_2909730", "match_2909730"):
+        raw = json.loads((FIXTURES / f"nbn23_live_{name}_2026-12-13.json").read_text(encoding="utf-8"))
+        assert raw["query"].strip() == nq.MATCH.strip()
+        assert raw["variables"] == {"matchFid": LIVE_MATCH, "projectKey": "dbbBY", "lang": "en"}
+    for name in ("boxscore_2909730", "boxscore_2909730_p1", "boxscore_finished_p3_2909730"):
+        raw = json.loads((FIXTURES / f"nbn23_live_{name}_2026-12-13.json").read_text(encoding="utf-8"))
+        assert raw["query"].strip() == nq.MATCH_BOXSCORE.strip()
+    # The app's MatchBoxscore query has fouls for each player (the v0.4.0 note was wrong).
+    assert "fouls" in nq.MATCH_BOXSCORE
+    assert not hasattr(nq, "MATCHES_STATUS")  # unverified MatchesStatus is gone
+
+
+def _load_queries():
+    spec = importlib.util.spec_from_file_location(
+        "dbb_nbn23_queries", ROOT / "custom_components" / "dbb_basketball" / "nbn23_queries.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_format_clock():
+    assert nl.format_clock(217000) == "3:37"
+    assert nl.format_clock(48000) == "0:48"
+    assert nl.format_clock(600000) == "10:00"
+    assert nl.format_clock(0) is None
+    assert nl.format_clock(None) is None
+    assert nl.format_clock("x") is None
+
+
+def test_live_state_real_statuses():
+    assert nl.live_state("NOT_STARTED", None, KICKOFF) == "vor_spiel"
+    assert nl.live_state("LIVE", None, KICKOFF) == "laeuft"
+    assert nl.live_state("FINISHED", None, KICKOFF) == "beendet"
+    assert nl.live_state("CLOSED", None, KICKOFF) == "beendet"
+
+
+def test_live_attributes_live_period_4():
+    match = nl.match_entry(live("match_live_2909730"))
+    box = live("boxscore_2909730")
+    players = nl.boxscore_players(box, nl.is_home(match, PUCHHEIM))
+    attrs = nl.live_attributes(match, PUCHHEIM, players, PUCHHEIM_12, nl.boxscore_completed_periods(box))
+    assert nl.live_state(nl.status_of(match), None, KICKOFF) == "laeuft"
+    assert attrs["status_roh"] == "LIVE"
+    assert attrs["heimspiel"] is True and attrs["gegner"] == "SV Mammendorf 2"
+    assert attrs["spielstand"] == "59:38"
+    assert attrs["viertel"] == 4
+    assert attrs["restzeit"] == "3:37" and attrs["zeit"] == 217000
+    assert attrs["viertel_text"] == "Viertel 4 · 3:37"
+    assert attrs["abgeschlossene_viertel"] == 3 and attrs["stand_nach_viertel"] == 3
+    assert attrs["periodenzahl"] == 4
+    assert attrs["viertel_ergebnisse"] == [
+        {"viertel": 1, "eigene": 21, "gegner": 6},
+        {"viertel": 2, "eigene": 18, "gegner": 16},
+        {"viertel": 3, "eigene": 20, "gegner": 16},
+    ]
+    assert attrs["spieler_punkte"] == 10 and attrs["spieler_fouls"] == 3
+
+
+def test_live_attributes_same_live_state_fixture():
+    a = nl.live_attributes(nl.match_entry(live("match_2909730")), PUCHHEIM, None, None)
+    assert a["status_roh"] == "LIVE" and a["spielstand"] == "59:38" and a["stand_nach_viertel"] == 3
+
+
+def test_live_attributes_away_side():
+    match = nl.match_entry(live("match_live_2909730"))
+    box = live("boxscore_2909730")
+    players = nl.boxscore_players(box, nl.is_home(match, MAMMENDORF))
+    attrs = nl.live_attributes(match, MAMMENDORF, players, "4449538", 3)
+    assert attrs["heimspiel"] is False and attrs["gegner"] == "Puchheim 46ers"
+    assert attrs["spielstand"] == "38:59"
+    assert attrs["viertel_ergebnisse"][0] == {"viertel": 1, "eigene": 6, "gegner": 21}
+    assert attrs["spieler_punkte"] == 4 and attrs["spieler_fouls"] == 2
+
+
+def test_live_attributes_finished_and_closed():
+    for name, raw in (("match_finished_2909730", "FINISHED"), ("match_closed_2909730", "CLOSED")):
+        match = nl.match_entry(live(name))
+        attrs = nl.live_attributes(match, PUCHHEIM, None, PUCHHEIM_12)
+        assert nl.live_state(nl.status_of(match), None, KICKOFF) == "beendet"
+        assert attrs["status_roh"] == raw
+        assert attrs["spielstand"] == "87:50"
+        assert len(attrs["viertel_ergebnisse"]) == 4
+        assert attrs["viertel_ergebnisse"][3] == {"viertel": 4, "eigene": 28, "gegner": 12}
+        assert attrs["abgeschlossene_viertel"] == 4 and attrs["stand_nach_viertel"] == 4
+        assert attrs["restzeit"] is None and attrs["viertel_text"] == "Ende"
+        # player not in a box score -> None
+        assert attrs["spieler_punkte"] is None and attrs["spieler_fouls"] is None
+
+
+def test_live_attributes_player_not_in_boxscore():
+    match = nl.match_entry(live("match_live_2909730"))
+    players = nl.boxscore_players(live("boxscore_2909730"), True)
+    attrs = nl.live_attributes(match, PUCHHEIM, players, "999")
+    assert attrs["spieler_punkte"] is None and attrs["spieler_fouls"] is None
+
+
+def test_live_attributes_not_started():
+    match = {
+        "fid": "1",
+        "homeTeam": {"id": PUCHHEIM, "name": "A"},
+        "awayTeam": {"id": MAMMENDORF, "name": "B"},
+        "scores": {"total": {"homeScore": 0, "awayScore": 0}, "partials": []},
+        "timeStatus": {"status": "NOT_STARTED", "period": 0, "time": 0},
+        "events": [],
     }
-    attrs = nl.live_attributes(nl.match_status_entry(status, "2909634"), sched, U12_FID, None, PAUL_U12)
-    assert attrs["heimspiel"] is False
-    assert attrs["spielstand"] == "14:10"
-    assert attrs["viertel"] == 3 and attrs["zeit"] == 312
-    assert attrs["spieler_punkte"] is None
+    attrs = nl.live_attributes(match, PUCHHEIM, None, None)
+    assert attrs["viertel_text"] is None and attrs["restzeit"] is None
+    assert attrs["abgeschlossene_viertel"] == 0 and attrs["stand_nach_viertel"] is None
+
+
+def test_boxscore_whole_game_and_per_period():
+    whole = live("boxscore_2909730")
+    p1 = live("boxscore_2909730_p1")
+    p3 = live("boxscore_finished_p3_2909730")
+    assert nl.boxscore_completed_periods(whole) == 3
+    assert nl.boxscore_completed_periods(p1) == 3
+    assert nl.boxscore_completed_periods(p3) == 4
+    home = {p["fid"]: p for p in nl.boxscore_players(whole, True)}
+    assert sum(p["points"] for p in home.values()) == 59
+    assert home[PUCHHEIM_12]["points"] == 10 and home[PUCHHEIM_12]["fouls"] == 3
+    home_p1 = {p["fid"]: p for p in nl.boxscore_players(p1, True)}
+    assert sum(p["points"] for p in home_p1.values()) == 21
+    assert home_p1[PUCHHEIM_12]["points"] == 4 and home_p1[PUCHHEIM_12]["fouls"] == 0
+    assert sum(p["points"] for p in nl.boxscore_players(p3, True)) == 20
+    assert sum(p["fouls"] for p in nl.boxscore_players(whole, False)) > 0
+    assert nl.boxscore_completed_periods(None) is None
+
+
+def test_live_change_detection():
+    live_m = nl.match_entry(live("match_live_2909730"))
+    same_m = nl.match_entry(live("match_2909730"))
+    fin_m = nl.match_entry(live("match_finished_2909730"))
+    closed_m = nl.match_entry(live("match_closed_2909730"))
+    k_live = nl.live_change_key(live_m, 3)
+    assert k_live == (3, "LIVE", 59, 38)
+    # clock ticking in period 4 (same periods, status, score): no new parse
+    assert nl.live_change_key(same_m, 3) == k_live
+    assert not nl.boxscore_needs_parse(nl.live_change_key(same_m, 3), k_live, True)
+    assert nl.boxscore_needs_parse(k_live, k_live, False)  # nothing parsed yet
+    assert nl.boxscore_needs_parse(k_live, None, False)
+    k_fin = nl.live_change_key(fin_m, 4)
+    assert k_fin == (4, "FINISHED", 87, 50)
+    assert nl.boxscore_needs_parse(k_fin, k_live, True)
+    assert nl.boxscore_needs_parse(nl.live_change_key(closed_m, 4), k_fin, True)  # status only
+
+
+def test_stats_trigger_at_finished_and_closed():
+    assert nl.stats_trigger("NOT_STARTED") is None
+    assert nl.stats_trigger("LIVE") is None
+    assert nl.stats_trigger(None) is None
+    assert nl.stats_trigger("FINISHED") == "FINISHED"
+    assert nl.stats_trigger("CLOSED") == "CLOSED"
+    assert nl.is_closed_status("CLOSED") and not nl.is_closed_status("FINISHED")
+    statuses = [nl.status_of(nl.match_entry(live(n))) for n in ("match_live_2909730", "match_finished_2909730", "match_closed_2909730")]
+    assert [nl.stats_trigger(s) for s in statuses] == [None, "FINISHED", "CLOSED"]
+
+
+def test_match_entry_missing():
+    assert nl.match_entry(None) is None
+    assert nl.match_entry({"data": {"matchBy": []}}) is None
 
 
 def test_boxscore_players_missing():

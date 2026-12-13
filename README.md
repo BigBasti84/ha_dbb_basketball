@@ -33,7 +33,7 @@ Entity IDs are `sensor.<slug of the entry title>_<key>`, e.g. `sensor.slama_jama
 | `naechstes_spiel` | kickoff (timestamp) | `gegner`, `heimspiel`, `spieltag`, `datum`, `uhrzeit` |
 | `spieltag` | current matchday number | `spiele`, `spielfrei`, `vorheriger_spieltag` / `vorherige_spiele`, `naechster_spieltag` / `naechste_spiele` |
 | `spielerstatistik` (Player statistics) | number of games with a box score | `spieler` (list sorted by points: `platz`, `name`, `nummer`, `person_id`, `spiele`, `punkte`, `schnitt`, `dreier`, `freiwuerfe` "made/attempted", `fouls`, `ist_spieler`; one row "Anonyme Spieler" last), `stand` (newest counted game), `quelle`, `ausstehend` (number of pending games), `ausstehend_spiele` (list of `datum`, `gegner`, `ergebnis`) |
-| `live_spiel` (Live game) | `kein_spiel` / `vor_spiel` / `laeuft` / `beendet` | `gegner`, `heimspiel`, `spielstand` (own score first), `heim`, `gast`, `punkte_heim`, `punkte_gast`, `viertel`, `periodenzahl`, `zeit`, `viertel_ergebnisse`, `spieler_punkte`, `spieler_fouls`, `status_roh`, `anpfiff`, `spiel_id`, `fehler`, `aktualisiert` |
+| `live_spiel` (Live game) | `kein_spiel` / `vor_spiel` / `laeuft` / `beendet` | `gegner`, `heimspiel`, `spielstand` (own score first), `heim`, `gast`, `punkte_heim`, `punkte_gast`, `viertel` (current period), `viertel_text` (e.g. "Viertel 4 · 0:48" while running, "Ende" after the game), `restzeit` (game clock "M:SS" left in the period), `abgeschlossene_viertel`, `stand_nach_viertel` (the period the score belongs to), `periodenzahl`, `zeit` (raw clock in ms), `viertel_ergebnisse` (list of `viertel`, `eigene`, `gegner`), `spieler_punkte`, `spieler_fouls` (configured player, from the box score), `status_roh` (`NOT_STARTED` / `LIVE` / `FINISHED` / `CLOSED`), `anpfiff`, `spiel_id`, `fehler`, `aktualisiert` |
 | `binary_sensor.<slug>_spiel_laeuft` (Game running) | on while `live_spiel` is `laeuft` | `spielstand`, `viertel`, `fehler` |
 | `spieler_schnitt` (Points per game) | points per game of the configured player (Pkt./Spiel) | `name`, `person_id`, `player_id`, `nummer`, `punkte`, `spiele`, `dreier`, `freiwuerfe`, `fouls`, `team_rang`, `liga_rang`, `liga_anzahl_spieler`, `letztes_spiel_punkte`, `letztes_spiel_datum` (latest game with counted statistics), `letztes_spiel_status` (erfasst / ausstehend / nicht gespielt), `statistik_ausstehend`, `dbb_punkte`, `dbb_spiele`, `dbb_schnitt`, `dbb_stand` (the DBB scorers page's values as a cross-check); `hinweis` "Spieler nicht gefunden" if the player is in no box score |
 
@@ -99,10 +99,17 @@ With an account:
   (also for leagues without DBB statistics, e.g. U10), `quelle` "DBB.Scores (Spielbericht)". These
   values differ from the official DBB values on purpose (e.g. a game decided as a forfeit keeps
   its played statistics); `dbb_*` and `liga_rang` still come from the DBB page. Refreshed daily,
-  after a new or changed result and 15 min after each game of the team ends.
-- **Live game**: from 15 min before kickoff until the game is over (at most 3 h after kickoff)
-  the match status is read every 60 s and the box score every 3 min; no live requests outside
-  this window. A free account may get data only after each period; the last values are kept.
+  after a new or changed result, and right after each game of the team: when the game turns
+  `FINISHED` (final whistle) and once more at `CLOSED` (scoresheet closed, about 2 min later).
+- **Live game**: from 15 min before kickoff until the game is `CLOSED` (at most 3 h after kickoff)
+  the match (`Match`) and the box score (`MatchBoxscore`, whole game) are read every 60 s, as the
+  app does; the box score is only parsed again when the completed periods, the status or the
+  total score changed. No live requests outside this window and none after `CLOSED`.
+  **Free account:** the score, the period results and the box score (points, fouls) update only
+  at the end of each period (`stand_nach_viertel` says which period the score belongs to, e.g. 3
+  while period 4 is running); the game clock (`restzeit`) and the current period (`viertel`)
+  update live. After the final whistle (`FINISHED`) the final score incl. the last period is
+  there; `beendet` is shown for 2 h.
 
 Without an account, or when DBB.Scores fails, the statistics come from the DBB box scores as
 described above (`quelle` "DBB (offiziell)") and `live_spiel` is `kein_spiel` with `fehler`.

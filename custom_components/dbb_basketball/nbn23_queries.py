@@ -1,7 +1,9 @@
 """GraphQL documents of the DBB.Scores app (NBN23), copied unchanged.
 
 teamSchedule, getTeam and GetPlayerInfo: recorded with the app 2026-12-13
-(``tests/fixtures/nbn23_*``); the others from the app bundle (version 2.17.0).
+(``tests/fixtures/nbn23_*``); Match and MatchBoxscore: recorded during a live
+game 2026-12-13 (``tests/fixtures/nbn23_live_*``); the others from the app
+bundle (version 2.17.0).
 Photos are queried by the app but never read by this integration.
 """
 
@@ -222,60 +224,313 @@ BOXSCORES_BY_TEAM = """query BoxscoresByTeam($projectKey: String!, $competitionF
 }
 """
 
-MATCH_BOXSCORE = """query MatchBoxscore($matchFid: String!, $projectKey: String!) {
+MATCH_BOXSCORE = """query MatchBoxscore($matchFid: String!, $projectKey: String!, $periods: [Int!]) {
   matchBy(fid: $matchFid, projectKey: $projectKey) {
-    boxscore {
+    events(filter: {type: MATCH, codes: [EOQ, EOM]}) {
+      payload {
+        ... on MatchPayload {
+          period
+          __typename
+        }
+        __typename
+      }
+      __typename
+    }
+    boxscore(periods: $periods) {
       homeTeam {
+        team {
+          fid
+          name
+          logo
+          __typename
+        }
+        stats {
+          timePlayed
+          points
+          inArcThrowsMade
+          inArcThrowsFailed
+          outArcThrowsMade
+          outArcThrowsFailed
+          freeThrowsMade
+          freeThrowsFailed
+          offensiveRebounds
+          defensiveRebounds
+          assists
+          turnovers
+          steals
+          blocks
+          receivedBlocks
+          fouls
+          receivedFouls
+          fibaRating
+          plusMinus
+          __typename
+        }
         players {
           player {
             fid
             name
             lastName
             number
+            teamFid
+            starting
+            __typename
           }
           stats {
+            timePlayed
             points
+            inArcThrowsMade
+            inArcThrowsFailed
+            outArcThrowsMade
+            outArcThrowsFailed
+            freeThrowsMade
+            freeThrowsFailed
+            offensiveRebounds
+            defensiveRebounds
+            assists
+            turnovers
+            steals
+            blocks
+            receivedBlocks
+            fouls
+            receivedFouls
+            fibaRating
+            plusMinus
+            __typename
           }
+          __typename
         }
+        totals {
+          timePlayed
+          points
+          inArcThrowsMade
+          inArcThrowsFailed
+          outArcThrowsMade
+          outArcThrowsFailed
+          freeThrowsMade
+          freeThrowsFailed
+          offensiveRebounds
+          defensiveRebounds
+          assists
+          turnovers
+          steals
+          blocks
+          receivedBlocks
+          fouls
+          receivedFouls
+          fibaRating
+          plusMinus
+          __typename
+        }
+        __typename
       }
       awayTeam {
+        team {
+          fid
+          name
+          logo
+          __typename
+        }
+        stats {
+          timePlayed
+          points
+          inArcThrowsMade
+          inArcThrowsFailed
+          outArcThrowsMade
+          outArcThrowsFailed
+          freeThrowsMade
+          freeThrowsFailed
+          offensiveRebounds
+          defensiveRebounds
+          assists
+          turnovers
+          steals
+          blocks
+          receivedBlocks
+          fouls
+          receivedFouls
+          fibaRating
+          plusMinus
+          __typename
+        }
         players {
           player {
             fid
             name
             lastName
             number
+            teamFid
+            starting
+            __typename
           }
           stats {
+            timePlayed
             points
+            inArcThrowsMade
+            inArcThrowsFailed
+            outArcThrowsMade
+            outArcThrowsFailed
+            freeThrowsMade
+            freeThrowsFailed
+            offensiveRebounds
+            defensiveRebounds
+            assists
+            turnovers
+            steals
+            blocks
+            receivedBlocks
+            fouls
+            receivedFouls
+            fibaRating
+            plusMinus
+            __typename
           }
+          __typename
         }
+        totals {
+          timePlayed
+          points
+          inArcThrowsMade
+          inArcThrowsFailed
+          outArcThrowsMade
+          outArcThrowsFailed
+          freeThrowsMade
+          freeThrowsFailed
+          offensiveRebounds
+          defensiveRebounds
+          assists
+          turnovers
+          steals
+          blocks
+          receivedBlocks
+          fouls
+          receivedFouls
+          fibaRating
+          plusMinus
+          __typename
+        }
+        __typename
       }
+      __typename
     }
+    __typename
   }
 }
 """
 
-MATCHES_STATUS = """query MatchesStatus($keys: [MatchKeys]!) {
-  matchesBy(keys: $keys) {
+# The app's live game query (recorded 2026-12-13 during a live game, polled every 60 s).
+MATCH = """query Match($matchFid: String!, $projectKey: String!, $lang: String) {
+  matchBy(fid: $matchFid, projectKey: $projectKey) {
     fid
+    date
+    roundName
+    publicId
+    hasVideo
+    competition {
+      cmKey
+      projectKey
+      fid
+      name
+      freeContent
+      __typename
+    }
+    court {
+      place
+      address
+      town
+      placeId
+      accuracy
+      __typename
+    }
     scores {
       total {
         homeScore
         awayScore
+        __typename
       }
       partials {
         homeScore
         awayScore
         period
+        __typename
       }
+      __typename
+    }
+    homeTeam {
+      ...gameTeamInfo
+      __typename
+    }
+    awayTeam {
+      ...gameTeamInfo
+      __typename
     }
     timeStatus {
       status
       period
       time
+      __typename
     }
+    configuration {
+      scoresheetType
+      periodNum
+      timeNum
+      fieldType
+      gameType
+      periodDuration
+      extratimeDuration
+      __typename
+    }
+    projectKey
+    events {
+      code
+      __typename
+    }
+    chronicles {
+      areAvailable
+      preMatch(lang: $lang) {
+        text
+        audioURL
+        __typename
+      }
+      postMatch(lang: $lang) {
+        text
+        audioURL
+        __typename
+      }
+      __typename
+    }
+    __typename
   }
+}
+
+fragment gameTeamInfo on Team {
+  id
+  name
+  nextMatchFid
+  lastMatchFid
+  fid
+  logo
+  players {
+    fid
+    name
+    lastName
+    number
+    photo
+    __typename
+  }
+  staff {
+    name
+    lastName
+    roles
+    imageUrl
+    __typename
+  }
+  stats {
+    wins
+    losses
+    __typename
+  }
+  __typename
 }
 """
 

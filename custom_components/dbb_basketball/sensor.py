@@ -185,6 +185,10 @@ _LIVE_KEYS = (
     "punkte_heim",
     "punkte_gast",
     "viertel",
+    "viertel_text",
+    "restzeit",
+    "abgeschlossene_viertel",
+    "stand_nach_viertel",
     "periodenzahl",
     "zeit",
     "viertel_ergebnisse",
@@ -211,7 +215,7 @@ LIVE_SENSOR = DbbSensorDescription(
     options=LIVE_STATES,
     value_fn=lambda d: d.get("state") or LIVE_STATES[0],
     attrs_fn=_live_attrs,
-    unrecorded=frozenset({"viertel_ergebnisse"}),
+    unrecorded=frozenset({"viertel_ergebnisse", "zeit", "restzeit", "viertel_text"}),
 )
 
 

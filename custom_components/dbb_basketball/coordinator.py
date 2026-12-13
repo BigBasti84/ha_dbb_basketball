@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -11,7 +10,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -323,8 +321,11 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Live game of the team from DBB.Scores (NBN23).
 
     Polls only in the live window (kickoff - 15 min until the game is CLOSED,
-    at the latest kickoff + 3 h): the match status every 60 s, the match box
-    score every 3 min and when the period changes. Outside the window the
+    at the latest kickoff + 3 h) like the app: ``Match`` and ``MatchBoxscore``
+    (whole game) every 60 s; the box score is only parsed again when the
+    completed periods, the status or the total score changed. Statistics are
+    refreshed when the game turns FINISHED and once more at CLOSED; after
+    CLOSED the match is not polled any more. Outside the window the
     coordinator only wakes up at the next window start (no NBN23 call).
     Errors never make the entities unavailable: state ``kein_spiel`` with
     attribute ``fehler``, or the last values during a game.
@@ -345,20 +346,16 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._done: dict[int, datetime] = {}  # match id -> time it was seen CLOSED
         self._finished: tuple[datetime, dict[str, Any]] | None = None  # ("beendet" until, data)
         self._game: int | None = None
-        self._sched_entry: dict[str, Any] | None = None
         self._own_players: list[dict[str, Any]] | None = None
-        self._last_box_at: datetime | None = None
-        self._last_period: Any = None
-        self._status_query_ok = True
+        self._box_key: tuple[Any, ...] | None = None
+        self._box_periods: int | None = None
+        self._stats_triggered: set[tuple[int, str]] = set()  # (match id, FINISHED/CLOSED)
         self._seen_status: set[str] = set()
         self._warned = False
-        self._unsub_stats: Callable[[], None] | None = None
 
     @callback
     def async_shutdown_timers(self) -> None:
-        if self._unsub_stats is not None:
-            self._unsub_stats()
-            self._unsub_stats = None
+        """Nothing to cancel any more (kept for the unload path)."""
 
     def _kickoffs(self, now: datetime) -> list[tuple[int, datetime]]:
         tz = now.tzinfo
@@ -388,6 +385,7 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for match_id, at in list(self._done.items()):
             if now - at > nbn23_logic.LIVE_MAX + nbn23_logic.FINISHED_SHOWN:
                 del self._done[match_id]
+                self._stats_triggered = {k for k in self._stats_triggered if k[0] != match_id}
         kickoffs = self._kickoffs(now)
         done = set(self._done)
         finished_until = None
@@ -431,63 +429,44 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _reset_game(self) -> None:
         self._game = None
-        self._sched_entry = None
         self._own_players = None
-        self._last_box_at = None
-        self._last_period = None
+        self._box_key = None
+        self._box_periods = None
 
     async def _async_poll(
         self, account: Nbn23Account, match_id: int, kickoff: datetime, now: datetime
     ) -> dict[str, Any]:
-        comp = str(self.main.liga_id)
         team_fid = str(self.main.season_team_id)
         match_fid = str(match_id)
         if self._game != match_id:
             self._reset_game()
             self._game = match_id
-        status_entry = None
-        if self._sched_entry is None:
-            schedule = await account.team_schedule(comp, team_fid)
-            self._sched_entry = nbn23_logic.match_status_entry(schedule, match_fid)
-            if self._sched_entry is None:
-                raise Nbn23Error(f"match {match_fid} not in the DBB.Scores schedule")
-            status_entry = self._sched_entry
-        if status_entry is None and self._status_query_ok:
-            try:
-                status_entry = nbn23_logic.match_status_entry(await account.matches_status(match_fid), match_fid)
-            except Nbn23GraphQLError as err:
-                _LOGGER.info("%s: MatchesStatus not usable (%s), polling the team schedule instead", self.name, err)
-                self._status_query_ok = False
-        if status_entry is None:
-            schedule = await account.team_schedule(comp, team_fid)
-            status_entry = nbn23_logic.match_status_entry(schedule, match_fid)
-            if status_entry is None:
-                raise Nbn23Error(f"match {match_fid} not in the DBB.Scores schedule")
-            self._sched_entry = status_entry
+        match = nbn23_logic.match_entry(await account.match(match_fid))
+        if match is None:
+            raise Nbn23Error(f"match {match_fid} not found in DBB.Scores")
 
-        raw = nbn23_logic.status_of(status_entry)
+        raw = nbn23_logic.status_of(match)
         if raw is not None and raw not in self._seen_status:
             self._seen_status.add(raw)
             _LOGGER.info("%s: DBB.Scores match status %r (match %s)", self.name, raw, match_fid)
         state = nbn23_logic.live_state(raw, None, now)
-        period = (status_entry.get("timeStatus") or {}).get("period")
-        if state in (nbn23_logic.STATE_RUNNING, nbn23_logic.STATE_FINISHED) and (
-            self._last_box_at is None
-            or period != self._last_period
-            or now - self._last_box_at >= nbn23_logic.BOXSCORE_POLL
-        ):
-            self._last_box_at = now
-            self._last_period = period
+        if state in (nbn23_logic.STATE_RUNNING, nbn23_logic.STATE_FINISHED):
             try:
                 box = await account.match_boxscore(match_fid)
-                players = nbn23_logic.boxscore_players(box, nbn23_logic.is_home(self._sched_entry, team_fid))
-                if players:  # empty/restricted answer: keep the last values
-                    self._own_players = players
             except Nbn23GraphQLError as err:
                 _LOGGER.debug("%s: MatchBoxscore not available (%s)", self.name, err)
+            else:
+                box_periods = nbn23_logic.boxscore_completed_periods(box)
+                key = nbn23_logic.live_change_key(match, box_periods)
+                if nbn23_logic.boxscore_needs_parse(key, self._box_key, self._own_players is not None):
+                    players = nbn23_logic.boxscore_players(box, nbn23_logic.is_home(match, team_fid))
+                    if players:  # empty/restricted answer: keep the last values
+                        self._own_players = players
+                        self._box_key = key
+                        self._box_periods = box_periods
 
         attrs = nbn23_logic.live_attributes(
-            status_entry, self._sched_entry, team_fid, self._own_players, self.player_fid
+            match, team_fid, self._own_players, self.player_fid, self._box_periods
         )
         previous = self.data or {}
         if attrs["punkte_heim"] is None and previous.get("spiel_id") == match_fid:
@@ -501,11 +480,15 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "aktualisiert": now.isoformat(),
             "fehler": None,
         }
-        if nbn23_logic.is_finished_status(raw):
+        trigger = nbn23_logic.stats_trigger(raw)
+        if trigger is not None:
+            # FINISHED (final whistle) and CLOSED (scoresheet closed): refresh the
+            # statistics once each; keep "beendet" for 2 h after the last poll.
+            self._trigger_stats(match_id, trigger)
+            self._finished = (now + nbn23_logic.FINISHED_SHOWN, data)
+        if nbn23_logic.is_closed_status(raw):
             self._done[match_id] = now
             until = now + nbn23_logic.FINISHED_SHOWN
-            self._finished = (until, data)
-            self._schedule_stats_refresh()
             self._reset_game()
             self.update_interval = nbn23_logic.next_live_interval(
                 self._kickoffs(now), now, False, until, set(self._done)
@@ -514,19 +497,12 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.update_interval = nbn23_logic.LIVE_POLL
         return data
 
-    def _schedule_stats_refresh(self) -> None:
+    def _trigger_stats(self, match_id: int, status: str) -> None:
         stats = self.main.stats
-        if stats is None:
+        if stats is None or (match_id, status) in self._stats_triggered:
             return
-        self.async_shutdown_timers()
-
-        @callback
-        def _refresh(_now: datetime) -> None:
-            self._unsub_stats = None
-            self.config_entry.async_create_background_task(
-                self.hass, stats.async_request_refresh(), f"{self.name} statistics after game"
-            )
-
-        self._unsub_stats = async_call_later(
-            self.hass, nbn23_logic.STATS_AFTER_CLOSED.total_seconds(), _refresh
+        self._stats_triggered.add((match_id, status))
+        _LOGGER.debug("%s: refreshing statistics (match %s %s)", self.name, match_id, status)
+        self.config_entry.async_create_background_task(
+            self.hass, stats.async_request_refresh(), f"{self.name} statistics after game ({status})"
         )

@@ -1,0 +1,336 @@
+{
+ "operationName": "Match",
+ "variables": {
+  "matchFid": "2909730",
+  "projectKey": "dbbBY",
+  "lang": "en"
+ },
+ "query": "query Match($matchFid: String!, $projectKey: String!, $lang: String) {\n  matchBy(fid: $matchFid, projectKey: $projectKey) {\n    fid\n    date\n    roundName\n    publicId\n    hasVideo\n    competition {\n      cmKey\n      projectKey\n      fid\n      name\n      freeContent\n      __typename\n    }\n    court {\n      place\n      address\n      town\n      placeId\n      accuracy\n      __typename\n    }\n    scores {\n      total {\n        homeScore\n        awayScore\n        __typename\n      }\n      partials {\n        homeScore\n        awayScore\n        period\n        __typename\n      }\n      __typename\n    }\n    homeTeam {\n      ...gameTeamInfo\n      __typename\n    }\n    awayTeam {\n      ...gameTeamInfo\n      __typename\n    }\n    timeStatus {\n      status\n      period\n      time\n      __typename\n    }\n    configuration {\n      scoresheetType\n      periodNum\n      timeNum\n      fieldType\n      gameType\n      periodDuration\n      extratimeDuration\n      __typename\n    }\n    projectKey\n    events {\n      code\n      __typename\n    }\n    chronicles {\n      areAvailable\n      preMatch(lang: $lang) {\n        text\n        audioURL\n        __typename\n      }\n      postMatch(lang: $lang) {\n        text\n        audioURL\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment gameTeamInfo on Team {\n  id\n  name\n  nextMatchFid\n  lastMatchFid\n  fid\n  logo\n  players {\n    fid\n    name\n    lastName\n    number\n    photo\n    __typename\n  }\n  staff {\n    name\n    lastName\n    roles\n    imageUrl\n    __typename\n  }\n  stats {\n    wins\n    losses\n    __typename\n  }\n  __typename\n}",
+ "response": {
+  "data": {
+   "matchBy": [
+    {
+     "fid": "2909730",
+     "date": "2026-12-13T11:30:00.000Z",
+     "roundName": "7",
+     "publicId": "1030-7012-9896-4744",
+     "hasVideo": null,
+     "competition": {
+      "cmKey": "dbb",
+      "projectKey": "dbbBY",
+      "fid": "53808",
+      "name": "West - Kreisklasse U14m-A (WE-KK14M-A) 2026/27",
+      "freeContent": false,
+      "__typename": "Competition"
+     },
+     "court": {
+      "place": "Gymnasium Puchheim",
+      "address": "Bürgermeister-Ertl-Str. 11, 82178 Puchheim",
+      "town": "Puchheim",
+      "placeId": "ChIJ22w0aMt4nkcRHHm0RzONXcs",
+      "accuracy": "EXACT",
+      "__typename": "Court"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 87,
+       "awayScore": 50,
+       "__typename": "Total"
+      },
+      "partials": [
+       {
+        "homeScore": 21,
+        "awayScore": 6,
+        "period": 1,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 18,
+        "awayScore": 16,
+        "period": 2,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 20,
+        "awayScore": 16,
+        "period": 3,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 28,
+        "awayScore": 12,
+        "period": 4,
+        "__typename": "Partials"
+       }
+      ],
+      "__typename": "Scores"
+     },
+     "homeTeam": {
+      "id": "446644",
+      "name": "Puchheim 46ers",
+      "nextMatchFid": "2909730",
+      "lastMatchFid": "2909722",
+      "fid": "446644",
+      "logo": "https://www.basketball-bund.net/media/team/165519/logo",
+      "players": [
+       {
+        "fid": "4452058",
+        "name": "",
+        "lastName": null,
+        "number": "11",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4452059",
+        "name": "Sebastian",
+        "lastName": null,
+        "number": "4",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4452063",
+        "name": "Leo",
+        "lastName": null,
+        "number": "12",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4452064",
+        "name": "",
+        "lastName": null,
+        "number": "9",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4452067",
+        "name": "Noah",
+        "lastName": null,
+        "number": "10",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4452068",
+        "name": "Leopold",
+        "lastName": null,
+        "number": "8",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4481871",
+        "name": "Lukasz",
+        "lastName": null,
+        "number": "6",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4502951",
+        "name": "Benjamin",
+        "lastName": null,
+        "number": "15",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4538492",
+        "name": "Giannis",
+        "lastName": null,
+        "number": "13",
+        "photo": null,
+        "__typename": "Player"
+       }
+      ],
+      "staff": [
+       {
+        "name": "Axel",
+        "lastName": null,
+        "roles": "HEAD_COACH",
+        "imageUrl": null,
+        "__typename": "Staff"
+       },
+       {
+        "name": "Axel",
+        "lastName": null,
+        "roles": "TEAM_DELEGATE",
+        "imageUrl": null,
+        "__typename": "Staff"
+       }
+      ],
+      "stats": {
+       "wins": 1,
+       "losses": 4,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "460008",
+      "name": "SV Mammendorf 2",
+      "nextMatchFid": "2909730",
+      "lastMatchFid": "2909723",
+      "fid": "460008",
+      "logo": "https://www.basketball-bund.net/media/team/318404/logo",
+      "players": [
+       {
+        "fid": "4449503",
+        "name": "Nela",
+        "lastName": null,
+        "number": "12",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4449507",
+        "name": "Josephine",
+        "lastName": null,
+        "number": "10",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4449515",
+        "name": "",
+        "lastName": null,
+        "number": "6",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4449525",
+        "name": "Jasper",
+        "lastName": null,
+        "number": "14",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4449538",
+        "name": "",
+        "lastName": null,
+        "number": "15",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4449541",
+        "name": "",
+        "lastName": null,
+        "number": "7",
+        "photo": null,
+        "__typename": "Player"
+       },
+       {
+        "fid": "4537649",
+        "name": "Victoria",
+        "lastName": null,
+        "number": "4",
+        "photo": null,
+        "__typename": "Player"
+       }
+      ],
+      "staff": [
+       {
+        "name": "Jakob",
+        "lastName": null,
+        "roles": "HEAD_COACH",
+        "imageUrl": null,
+        "__typename": "Staff"
+       },
+       {
+        "name": "Florin",
+        "lastName": null,
+        "roles": "TEAM_DELEGATE",
+        "imageUrl": null,
+        "__typename": "Staff"
+       }
+      ],
+      "stats": {
+       "wins": 0,
+       "losses": 4,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "timeStatus": {
+      "status": "FINISHED",
+      "period": 4,
+      "time": 0,
+      "__typename": "TimeStatus"
+     },
+     "configuration": {
+      "scoresheetType": 1,
+      "periodNum": 4,
+      "timeNum": 2,
+      "fieldType": 0,
+      "gameType": "STANDARD",
+      "periodDuration": 10,
+      "extratimeDuration": 5,
+      "__typename": "Configuration"
+     },
+     "projectKey": "dbbBY",
+     "events": [
+      {
+       "code": "SOM",
+       "__typename": "Event"
+      },
+      {
+       "code": "SOQ",
+       "__typename": "Event"
+      },
+      {
+       "code": "EOQ",
+       "__typename": "Event"
+      },
+      {
+       "code": "SOQ",
+       "__typename": "Event"
+      },
+      {
+       "code": "EOQ",
+       "__typename": "Event"
+      },
+      {
+       "code": "SOQ",
+       "__typename": "Event"
+      },
+      {
+       "code": "EOQ",
+       "__typename": "Event"
+      },
+      {
+       "code": "SOQ",
+       "__typename": "Event"
+      },
+      {
+       "code": "EOM",
+       "__typename": "Event"
+      }
+     ],
+     "chronicles": {
+      "areAvailable": true,
+      "preMatch": {
+       "text": null,
+       "audioURL": null,
+       "__typename": "MatchChronicleMedia"
+      },
+      "postMatch": {
+       "text": null,
+       "audioURL": null,
+       "__typename": "MatchChronicleMedia"
+      },
+      "__typename": "MatchChronicles"
+     },
+     "__typename": "Match"
+    }
+   ]
+  }
+ },
+ "recorded": "2026-12-13T14:22:30+01:00",
+ "note": "U14 game Puchheim 46ers vs SV Mammendorf 2 (matchId 2909730), free account; player names removed"
+}

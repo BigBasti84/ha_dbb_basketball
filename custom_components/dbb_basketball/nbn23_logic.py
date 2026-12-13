@@ -25,11 +25,9 @@ PLAYER_NOT_FOUND = "Spieler nicht gefunden"
 LIVE_LEAD = timedelta(minutes=15)  # polling starts 15 min before kickoff
 LIVE_MAX = timedelta(hours=3)  # ... and ends at the latest 3 h after kickoff
 FINISHED_SHOWN = timedelta(hours=2)  # "beendet" for 2 h after the end
-LIVE_POLL = timedelta(seconds=60)
-BOXSCORE_POLL = timedelta(minutes=3)
+LIVE_POLL = timedelta(seconds=60)  # Match and MatchBoxscore, as the app
 IDLE_MAX = timedelta(hours=6)
 IDLE_MIN = timedelta(seconds=60)
-STATS_AFTER_CLOSED = timedelta(minutes=15)
 
 STATE_NONE = "kein_spiel"
 STATE_BEFORE = "vor_spiel"
@@ -38,9 +36,12 @@ STATE_FINISHED = "beendet"
 LIVE_STATES = [STATE_NONE, STATE_BEFORE, STATE_RUNNING, STATE_FINISHED]
 
 STATUS_NOT_STARTED = "NOT_STARTED"
-STATUS_CLOSED = "CLOSED"
+STATUS_LIVE = "LIVE"
+STATUS_FINISHED = "FINISHED"  # end of the game (event EOM), final score
+STATUS_CLOSED = "CLOSED"  # scoresheet closed, ~2 min later (event CLOSE)
+# Seen live 2026-12-13: NOT_STARTED -> LIVE -> FINISHED -> CLOSED.
 # Raw statuses that mean "over" or "not played"; everything else that is not
-# NOT_STARTED counts as running (the real running values are not known yet).
+# NOT_STARTED counts as running.
 _FINISHED = {"CLOSED", "FINISHED", "ENDED", "FINAL"}
 _OFF = {"CANCELLED", "CANCELED", "POSTPONED", "SUSPENDED", "ABANDONED"}
 
@@ -150,7 +151,7 @@ def boxscore_players(response: dict[str, Any] | None, home: bool) -> list[dict[s
                 "lastName": player.get("lastName"),
                 "number": player.get("number"),
                 "points": stats.get("points"),
-                "fouls": stats.get("fouls"),  # not in the app's query today: None
+                "fouls": stats.get("fouls"),
             }
         )
     return out
@@ -435,48 +436,131 @@ def next_live_interval(
     return max(IDLE_MIN, min(IDLE_MAX, wait))
 
 
-def match_status_entry(response: dict[str, Any] | None, match_fid: str) -> dict[str, Any] | None:
-    """The match from ``MatchesStatus`` (``matchesBy``) or ``teamSchedule`` (``teamMatch``)."""
-    for key in ("matchesBy", "teamMatch"):
-        for m in _data(response, key) or []:
-            if isinstance(m, dict) and str(m.get("fid")) == str(match_fid):
-                return m
+def is_closed_status(raw_status: str | None) -> bool:
+    return (raw_status or "").upper() == STATUS_CLOSED
+
+
+def match_entry(response: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The match of a ``Match`` / ``MatchBoxscore`` answer (``matchBy`` is a list)."""
+    match = _data(response, "matchBy")
+    if isinstance(match, list):
+        match = match[0] if match else None
+    return match if isinstance(match, dict) else None
+
+
+def format_clock(ms: Any) -> str | None:
+    """``timeStatus.time`` (milliseconds left in the period) as "M:SS"; None when 0/missing."""
+    try:
+        total = int(ms) // 1000
+    except (TypeError, ValueError):
+        return None
+    if total <= 0:
+        return None
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def boxscore_completed_periods(response: dict[str, Any] | None) -> int | None:
+    """Completed periods from the ``MatchBoxscore`` events (EOQ/EOM, ``payload.period``)."""
+    match = match_entry(response)
+    if match is None or not isinstance(match.get("events"), list):
+        return None
+    periods = [
+        _int((e.get("payload") or {}).get("period"))
+        for e in match["events"]
+        if isinstance(e, dict)
+    ]
+    return max(periods, default=0)
+
+
+def completed_periods(match: dict[str, Any] | None, box_periods: int | None = None) -> int:
+    """Number of completed periods: EOQ/EOM events of ``Match``, the box score
+    events or the number of partial scores, whichever is highest."""
+    match = match or {}
+    events = [e.get("code") for e in match.get("events") or [] if isinstance(e, dict)]
+    from_events = sum(1 for code in events if code in ("EOQ", "EOM"))
+    # EOM closes the last period, which has no EOQ of its own.
+    partials = len(((match.get("scores") or {}).get("partials")) or [])
+    return max(from_events, partials, box_periods or 0)
+
+
+def live_change_key(match: dict[str, Any] | None, box_periods: int | None) -> tuple[Any, ...]:
+    """What makes a new box score worth parsing: completed periods, status, total score."""
+    match = match or {}
+    total = ((match.get("scores") or {}).get("total")) or {}
+    return (
+        completed_periods(match, box_periods),
+        status_of(match),
+        total.get("homeScore"),
+        total.get("awayScore"),
+    )
+
+
+def boxscore_needs_parse(
+    key: tuple[Any, ...], last_key: tuple[Any, ...] | None, have_players: bool
+) -> bool:
+    """Parse the polled box score only when ``live_change_key`` changed (or none yet)."""
+    return not have_players or key != last_key
+
+
+def stats_trigger(raw_status: str | None) -> str | None:
+    """Statistics refresh point of a live game: "FINISHED" (final whistle) or
+    "CLOSED" (scoresheet closed), each once per match; None while not over."""
+    status = (raw_status or "").upper()
+    if status == STATUS_CLOSED:
+        return STATUS_CLOSED
+    if status in _FINISHED:
+        return STATUS_FINISHED
     return None
 
 
 def live_attributes(
-    status_entry: dict[str, Any] | None,
-    schedule_entry: dict[str, Any] | None,
+    match: dict[str, Any] | None,
     team_fid: str,
     own_players: list[dict[str, Any]] | None,
     player_fid: str | None,
+    box_periods: int | None = None,
 ) -> dict[str, Any]:
-    """Attributes of ``live_spiel`` from the status poll and the schedule entry of the match."""
-    sched = schedule_entry or {}
-    status = status_entry or sched
-    home = is_home(sched, team_fid) if sched else None
-    home_name = (sched.get("homeTeam") or {}).get("name")
-    away_name = (sched.get("awayTeam") or {}).get("name")
-    total = ((status.get("scores") or {}).get("total")) or {}
+    """Attributes of ``live_spiel`` from the ``Match`` answer and the own box score players.
+
+    With a free account the score and the partials update only at the end of
+    each period; ``stand_nach_viertel`` says which period the score belongs to.
+    The clock (``timeStatus.time``) and the period update live.
+    """
+    match = match or {}
+    home = is_home(match, team_fid) if match.get("homeTeam") else None
+    home_name = (match.get("homeTeam") or {}).get("name")
+    away_name = (match.get("awayTeam") or {}).get("name")
+    total = ((match.get("scores") or {}).get("total")) or {}
     ph, pa = total.get("homeScore"), total.get("awayScore")
-    time_status = status.get("timeStatus") or {}
-    partials = [
-        {"viertel": p.get("period"), "heim": p.get("homeScore"), "gast": p.get("awayScore")}
-        for p in ((status.get("scores") or {}).get("partials") or [])
-    ]
+    time_status = match.get("timeStatus") or {}
+    raw = time_status.get("status")
+    period = time_status.get("period")
+    partials = []
+    for p in ((match.get("scores") or {}).get("partials") or []):
+        h, a = p.get("homeScore"), p.get("awayScore")
+        own_p, opp_p = (h, a) if home is not False else (a, h)
+        partials.append({"viertel": p.get("period"), "eigene": own_p, "gegner": opp_p})
     score = None
     if ph is not None and pa is not None and home is not None:
         own, opp = (ph, pa) if home else (pa, ph)
         score = f"{own}:{opp}"
+    clock = format_clock(time_status.get("time"))
+    state = live_state(raw, None, datetime.now(timezone.utc))
+    viertel_text = None
+    if state == STATE_FINISHED:
+        viertel_text = "Ende"
+    elif state == STATE_RUNNING and period is not None:
+        viertel_text = f"Viertel {period}" + (f" · {clock}" if clock else "")
+    done = completed_periods(match, box_periods) if match else None
     player_points = player_fouls = None
     if player_fid is not None and own_players:
         mine = [p for p in own_players if p.get("fid") == str(player_fid)]
         if mine:
             player_points = sum(_int(p.get("points")) for p in mine)
             fouls = [p.get("fouls") for p in mine if p.get("fouls") is not None]
-            player_fouls = sum(fouls) if fouls else None
+            player_fouls = sum(_int(f) for f in fouls) if fouls else None
     return {
-        "spiel_id": sched.get("fid") or status.get("fid"),
+        "spiel_id": match.get("fid"),
         "gegner": (away_name if home else home_name) if home is not None else None,
         "heimspiel": home,
         "spielstand": score,
@@ -484,13 +568,17 @@ def live_attributes(
         "gast": away_name,
         "punkte_heim": ph,
         "punkte_gast": pa,
-        "viertel": time_status.get("period"),
-        "periodenzahl": (sched.get("configuration") or {}).get("periodNum"),
+        "viertel": period,
+        "viertel_text": viertel_text,
+        "restzeit": clock,
+        "abgeschlossene_viertel": done,
+        "stand_nach_viertel": done or None,
+        "periodenzahl": (match.get("configuration") or {}).get("periodNum"),
         "zeit": time_status.get("time"),
         "viertel_ergebnisse": partials,
         "spieler_punkte": player_points,
         "spieler_fouls": player_fouls,
-        "status_roh": time_status.get("status"),
+        "status_roh": raw,
     }
 
 
