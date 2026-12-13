@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.3] - 2026-12-13 – DBB.Scores: the app's exact request headers and device registration
+
+### Fixed
+
+- DBB.Scores (NBN23) requests now send exactly the header set of the DBB.Scores app (from the app's captured requests): `x-package-name`, `Accept: */*`, `x-user-premium: false`, `Authorization: Bearer <ID token>`, `Accept-Encoding: gzip, deflate, br` (without `br` if HA cannot decode Brotli), `Accept-Language: en-US,en;q=0.9`, `Content-Type`, `User-Agent: com.nbn23.germanapp/2.17.0 (uid=…)`, `x-device-id`, `Connection: keep-alive`, `x-package-version: 2.17.0`, in the app's order.
+- `x-device-id` is an UPPERCASE UUID like the app's; it is generated once per account entry and stored (an existing lowercase id is converted to uppercase once on setup, so it stays the same device).
+- Device registration like the app on a new device: right after the account entry is set up, and whenever a call answers HTTP 502 or 403 `user-concurrency`, the integration sends the app's `CreateUser` (`upsertUser`) with `x-set-device-id: true` (no `x-user-premium`) and the app's variables (`provider` CUSTOM, `appVersion` 2.17.0, `language` EN, `platform` IOS, `platformVersion` 27.2, consent flags as the app), then retries the call once. Name, e-mail and `emailVerified` come from the account (Firebase `accounts:lookup`; e-mail from the entry; name falls back to the part of the e-mail before "@"); they are never logged. Log: INFO "device registered (upsertUser: true)" or WARNING "device registration not confirmed: HTTP …".
+- After setup the team entries refresh their statistics and live game once the registration is done (before, they could be skipped during HA startup).
+
+### Added
+
+- Unit tests for the header set and order, the registration headers and variables, and the 502/403 registration trigger.
+
+### Dashboard notes
+
+- No entity changes.
+- With a working DBB.Scores account: `sensor.slama_jama_u12_spieler_schnitt` attribute `quelle` "DBB.Scores (Spielbericht)"; `sensor.slama_jama_u10_spieler_schnitt` / `sensor.slama_jama_u10_spielerstatistik` exist (created only with DBB.Scores data).
+
 ## [0.4.2] - 2026-12-13 – DBB.Scores errors visible, token refresh and retry, backoff; live window 60 min before / 90 min after
 
 ### Fixed

@@ -17,6 +17,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import (
     CONF_API_KEY,
     CONF_DEVICE_ID,
+    CONF_EMAIL,
     CONF_ENTRY_TYPE,
     CONF_REFRESH_TOKEN,
     DATA_ACCOUNT,
@@ -69,12 +70,19 @@ async def _async_setup_account(hass: HomeAssistant, entry: DbbConfigEntry) -> bo
     def save_refresh_token(token: str) -> None:
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_REFRESH_TOKEN: token})
 
+    device_id = entry.data[CONF_DEVICE_ID]
+    if device_id != device_id.upper():
+        # the app sends an UPPERCASE UUID as x-device-id; keep the stored id in that form
+        device_id = device_id.upper()
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_DEVICE_ID: device_id})
+
     account = Nbn23Account(
         async_get_clientsession(hass),
         entry.data[CONF_API_KEY],
         entry.data[CONF_REFRESH_TOKEN],
-        entry.data[CONF_DEVICE_ID],
+        device_id,
         save_refresh_token,
+        entry.data.get(CONF_EMAIL, ""),
     )
     try:
         await account.async_validate()
@@ -85,7 +93,14 @@ async def _async_setup_account(hass: HomeAssistant, entry: DbbConfigEntry) -> bo
     account.entry_id = entry.entry_id
     entry.runtime_data = account
     hass.data[DATA_ACCOUNT] = account
-    _refresh_teams(hass)
+
+    async def register_then_refresh() -> None:
+        # Register this device once (as the app does on a new device), then let
+        # the team entries fetch statistics and the live game.
+        await account.async_register_device()
+        _refresh_teams(hass)
+
+    entry.async_create_background_task(hass, register_then_refresh(), f"{DOMAIN} device registration")
     return True
 
 

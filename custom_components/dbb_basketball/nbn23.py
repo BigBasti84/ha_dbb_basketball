@@ -21,7 +21,21 @@ from typing import Any
 import aiohttp
 
 from . import nbn23_queries as q
-from .nbn23_logic import backoff_delay, body_excerpt, token_expiry
+from .nbn23_logic import (
+    backoff_delay,
+    body_excerpt,
+    create_user_variables,
+    device_header_id,
+    needs_device_registration,
+    request_headers,
+    token_expiry,
+    upsert_user_ok,
+)
+
+try:  # aiohttp decodes "br" only with a brotli package installed
+    from aiohttp.compression_utils import HAS_BROTLI
+except ImportError:  # pragma: no cover - older aiohttp
+    HAS_BROTLI = False
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,10 +43,9 @@ GRAPHQL_URL = "https://internal.nbn23.app/graphql"
 SIGN_IN_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword"
 SEND_OOB_URL = "https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode"
 REFRESH_URL = "https://securetoken.googleapis.com/v1/token"
+LOOKUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:lookup"
 
 PROJECT_KEY = "dbbBY"
-PACKAGE_NAME = "com.nbn23.germanapp"
-PACKAGE_VERSION = "2.17.0"
 TIMEOUT = 30
 TOKEN_MARGIN = 300  # refresh the 1 h ID token 5 min before it expires
 
@@ -116,11 +129,14 @@ class Nbn23Account:
         refresh_token: str,
         device_id: str,
         on_refresh_token: Callable[[str], None] | None = None,
+        email: str = "",
     ) -> None:
         self._session = session
         self._api_key = api_key
         self._refresh_token = refresh_token
-        self._device_id = device_id
+        self._device_id = device_header_id(device_id)
+        self._email = email  # for the device registration only, never logged
+        self._profile: tuple[str | None, str | None, bool | None] | None = None
         self._on_refresh_token = on_refresh_token
         self._id_token: str | None = None
         self._expires = 0.0
@@ -129,7 +145,7 @@ class Nbn23Account:
         self._failures = 0  # consecutive 5xx / network errors
         self._retry_at = 0.0  # monotonic time before which no request is sent
         self._logged: set[tuple[str, int, str]] = set()  # error kinds already logged
-        self._device_registered = False
+        self.device_registered = False
         self.auth_failed = False
         self.entry_id: str | None = None
 
@@ -173,18 +189,7 @@ class Nbn23Account:
         return token
 
     def _headers(self, token: str, set_device: bool = False) -> dict[str, str]:
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "x-package-name": PACKAGE_NAME,
-            "x-package-version": PACKAGE_VERSION,
-            "x-user-premium": "false",
-            "x-device-id": self._device_id,
-            "User-Agent": f"{PACKAGE_NAME}/{PACKAGE_VERSION} (uid={self._uid})",
-        }
-        if set_device:
-            headers["x-set-device-id"] = "true"
-        return headers
+        return request_headers(token, self._device_id, self._uid, set_device, brotli=HAS_BROTLI)
 
     def token_seconds_left(self) -> int | None:
         """Seconds until the current ID token expires (from its ``exp`` claim)."""
@@ -248,22 +253,6 @@ class Nbn23Account:
             )
         return status, payload
 
-    async def _post_retry(
-        self, operation: str, variables: dict[str, Any], query: str
-    ) -> tuple[int, Any]:
-        """One request; on 401 or 502 get a fresh ID token and try once more."""
-        try:
-            status, payload = await self._post(operation, variables, query)
-        except Nbn23HttpError as err:
-            if err.status not in (401, 502):
-                raise
-            status, payload = err.status, None
-        if status in (401, 502):
-            _LOGGER.debug("DBB.Scores %s: HTTP %s, refreshing the ID token and retrying once", operation, status)
-            await self._ensure_token(force=True)
-            status, payload = await self._post(operation, variables, query)
-        return status, payload
-
     def _check_backoff(self, operation: str) -> None:
         wait = self._retry_at - time.monotonic()
         if wait > 0:
@@ -306,26 +295,86 @@ class Nbn23Account:
             self._retry_at = 0.0
             return payload
 
+    async def _send(
+        self, operation: str, variables: dict[str, Any], query: str, set_device: bool = False
+    ) -> tuple[int, Any]:
+        """``_post``, but 401/403/502 come back as (status, payload or None) for a retry."""
+        try:
+            return await self._post(operation, variables, query, set_device)
+        except Nbn23HttpError as err:
+            if err.status not in (401, 403, 502):
+                raise
+            return err.status, None
+
+    async def _profile_info(self) -> tuple[str | None, str | None, bool | None]:
+        """(display name, e-mail, emailVerified) from Firebase ``accounts:lookup``; cached."""
+        if self._profile is None:
+            token = await self._ensure_token()
+            try:
+                data = await _firebase(self._session, LOOKUP_URL, "account lookup", self._api_key, json={"idToken": token})
+                user = (data.get("users") or [{}])[0]
+                self._profile = (user.get("displayName"), user.get("email"), user.get("emailVerified"))
+            except Nbn23Error as err:
+                _LOGGER.debug("DBB.Scores: account lookup failed (%s), registering with the stored e-mail", err)
+                return None, None, None
+        return self._profile
+
+    async def _register_device(self, reason: str) -> bool:
+        """Register this device for the account (the app's ``CreateUser``), as the app does on a new device.
+
+        Never raises for backend errors; name and e-mail are never logged.
+        """
+        _LOGGER.info("DBB.Scores: registering this device for the account (%s)", reason)
+        name, lookup_email, verified = await self._profile_info()
+        variables = create_user_variables(name, self._email or lookup_email or "", verified)
+        try:
+            status, payload = await self._send("CreateUser", variables, q.CREATE_USER, set_device=True)
+        except Nbn23AuthError:
+            raise
+        except Nbn23Error as err:
+            _LOGGER.warning("DBB.Scores: device registration failed (%s)", err)
+            return False
+        if status < 400 and upsert_user_ok(payload):
+            self.device_registered = True
+            _LOGGER.info("DBB.Scores: device registered (upsertUser: true)")
+            return True
+        if payload is None:
+            detail = "answer is not JSON"
+        else:
+            errors = payload.get("errors") if isinstance(payload, dict) else None
+            detail = json.dumps(errors or payload, ensure_ascii=False)
+            for secret in (variables["user"]["email"], variables["user"]["name"]):
+                if secret:
+                    detail = detail.replace(secret, "***")  # never log name or e-mail
+            detail = body_excerpt(detail)
+        _LOGGER.warning("DBB.Scores: device registration not confirmed: HTTP %s, %s", status, detail)
+        return False
+
+    async def async_register_device(self) -> bool:
+        """Register the device once after setup (best effort, no backoff)."""
+        async with self._lock:
+            try:
+                return await self._register_device("setup")
+            except Nbn23Error as err:
+                _LOGGER.warning("DBB.Scores: device registration failed (%s)", err)
+                return False
+
     async def _async_query(self, operation: str, variables: dict[str, Any], query: str) -> dict[str, Any]:
-        status, payload = await self._post_retry(operation, variables, query)
-        if (
-            status == 403
-            and isinstance(payload, dict)
-            and payload.get("message") == "user-concurrency"
-            and not self._device_registered
-        ):
-            # The account is signed in on another device: register this one once.
-            _LOGGER.info("DBB.Scores: registering this device for the account (user-concurrency)")
-            self._device_registered = True
-            await self._post(
-                "CreateUser",
-                {"user": {"appVersion": PACKAGE_VERSION, "platform": "IOS"}},
-                q.CREATE_USER,
-                set_device=True,
-            )
-            status, payload = await self._post(operation, variables, query)
+        status, payload = await self._send(operation, variables, query)
+        retry = False
+        if status in (401, 502):
+            # fresh ID token first (401: expired; 502: the server's answer to tokens it rejects)
+            _LOGGER.debug("DBB.Scores %s: HTTP %s, refreshing the ID token", operation, status)
+            await self._ensure_token(force=True)
+            retry = True
+        if needs_device_registration(status, payload):
+            await self._register_device(f"{operation}: HTTP {status}")
+            retry = True
+        if retry:
+            _LOGGER.debug("DBB.Scores %s: retrying once", operation)
+            status, payload = await self._send(operation, variables, query)
         if status >= 400:
-            message = payload.get("message") if isinstance(payload, dict) else None
+            message = payload.get("message") if isinstance(payload, dict) else "(not JSON)"
             raise Nbn23HttpError(f"{operation}: HTTP {status} {message or ''}".strip(), status)
         if not isinstance(payload, dict):
             raise Nbn23Error(f"{operation}: unexpected answer")

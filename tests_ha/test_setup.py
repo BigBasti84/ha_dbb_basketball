@@ -35,7 +35,7 @@ from custom_components.dbb_basketball.const import (
     ENTRY_TYPE_ACCOUNT,
     SCORERS_URL,
 )
-from custom_components.dbb_basketball.nbn23 import GRAPHQL_URL, REFRESH_URL, SEND_OOB_URL, SIGN_IN_URL
+from custom_components.dbb_basketball.nbn23 import GRAPHQL_URL, LOOKUP_URL, REFRESH_URL, SEND_OOB_URL, SIGN_IN_URL
 
 FIX = pathlib.Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 NOW = dt.datetime(2026, 12, 12, 22, 40, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
@@ -253,6 +253,8 @@ def _graphql(method, url, data):
     body = json.loads(data) if isinstance(data, (str, bytes)) else data
     op = body["operationName"]
     v = body["variables"]
+    if op == "CreateUser":
+        return AiohttpClientMockResponse(method, url, json={"data": {"upsertUser": True}})
     key = v.get("teamFid") or v.get("fid")
     if op == "GetPlayerInfo":
         key = v["fid"]
@@ -266,6 +268,7 @@ def _graphql(method, url, data):
 @pytest.fixture
 def nbn23_api(dbb_api):
     dbb_api.post(REFRESH_URL, json={"id_token": "id", "expires_in": "3600", "user_id": "uid"})
+    dbb_api.post(LOOKUP_URL, json={"users": [{"localId": "uid", "displayName": "", "emailVerified": True}]})
     dbb_api.post(GRAPHQL_URL, side_effect=_graphql)
     return dbb_api
 

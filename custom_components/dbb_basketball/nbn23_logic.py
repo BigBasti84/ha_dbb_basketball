@@ -84,6 +84,93 @@ def backoff_delay(failures: int) -> int:
     return BACKOFF_STEPS[min(max(failures, 1), len(BACKOFF_STEPS)) - 1]
 
 
+# DBB.Scores app identity (from the app's own requests, Proxyman 2026-12-13)
+PACKAGE_NAME = "com.nbn23.germanapp"
+PACKAGE_VERSION = "2.17.0"
+APP_PLATFORM = "IOS"
+APP_PLATFORM_VERSION = "27.2"
+APP_LANGUAGE = "EN"
+ACCEPT_ENCODING_BR = "gzip, deflate, br"
+ACCEPT_ENCODING = "gzip, deflate"
+
+
+def device_header_id(device_id: str) -> str:
+    """``x-device-id`` as the app sends it: an UPPERCASE UUID."""
+    return (device_id or "").strip().upper()
+
+
+def request_headers(
+    token: str,
+    device_id: str,
+    uid: str,
+    set_device: bool = False,
+    brotli: bool = True,
+) -> dict[str, str]:
+    """The app's request headers, in the app's order.
+
+    ``Host`` and ``Content-Length`` are added by the HTTP client. A device
+    registration (``CreateUser``) sends ``x-set-device-id: true`` and no
+    ``x-user-premium``. ``brotli`` False drops ``br`` from Accept-Encoding when
+    the client cannot decode it.
+    """
+    headers = {"x-package-name": PACKAGE_NAME, "Accept": "*/*"}
+    if not set_device:
+        headers["x-user-premium"] = "false"
+    headers.update(
+        {
+            "Authorization": f"Bearer {token}",
+            "Accept-Encoding": ACCEPT_ENCODING_BR if brotli else ACCEPT_ENCODING,
+            "Accept-Language": "en-US,en;q=0.9",
+            "Content-Type": "application/json",
+            "User-Agent": f"{PACKAGE_NAME}/{PACKAGE_VERSION} (uid={uid})",
+            "x-device-id": device_header_id(device_id),
+            "Connection": "keep-alive",
+            "x-package-version": PACKAGE_VERSION,
+        }
+    )
+    if set_device:
+        headers["x-set-device-id"] = "true"
+    return headers
+
+
+def create_user_variables(name: str | None, email: str, email_verified: bool | None) -> dict[str, Any]:
+    """Variables of the app's ``CreateUser`` (device registration).
+
+    ``name`` falls back to the part of the e-mail before "@";
+    ``email_verified`` unknown counts as True. Never logged.
+    """
+    email = (email or "").strip()
+    return {
+        "user": {
+            "name": (name or "").strip() or email.split("@")[0],
+            "email": email,
+            "provider": "CUSTOM",
+            "pushToken": None,
+            "appVersion": PACKAGE_VERSION,
+            "language": APP_LANGUAGE,
+            "platform": APP_PLATFORM,
+            "platformVersion": APP_PLATFORM_VERSION,
+            "emailVerified": True if email_verified is None else bool(email_verified),
+            "privacyPolicy": True,
+            "businessCommunications": False,
+            "dataTransfer": False,
+            "marketingSegmentation": False,
+        }
+    }
+
+
+def needs_device_registration(status: int, payload: Any) -> bool:
+    """502 (unregistered device crashes the server) or 403 ``user-concurrency``."""
+    if status == 502:
+        return True
+    return status == 403 and isinstance(payload, dict) and payload.get("message") == "user-concurrency"
+
+
+def upsert_user_ok(payload: Any) -> bool:
+    """``{"data": {"upsertUser": true}}``."""
+    return isinstance(payload, dict) and (payload.get("data") or {}).get("upsertUser") is True
+
+
 
 def round1(value: float | int | None) -> float | None:
     """Round half up to 1 decimal (26.25 -> 26.3; Python's round gives 26.2)."""

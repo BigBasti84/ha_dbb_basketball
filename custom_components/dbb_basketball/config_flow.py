@@ -147,7 +147,7 @@ class DbbConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_API_KEY: self._api_key,
                         CONF_EMAIL: self._email,
                         CONF_REFRESH_TOKEN: refresh_token,
-                        CONF_DEVICE_ID: str(uuid.uuid4()),
+                        CONF_DEVICE_ID: str(uuid.uuid4()).upper(),
                     },
                 )
         schema = vol.Schema(

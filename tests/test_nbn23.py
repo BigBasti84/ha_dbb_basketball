@@ -456,3 +456,77 @@ def test_match_entry_missing():
 def test_boxscore_players_missing():
     assert nl.boxscore_players({"data": {"matchBy": {"boxscore": None}}}, True) is None
     assert nl.boxscore_players(None, True) is None
+
+
+# --------------------------------------------------------------------------- app headers / device registration (v0.4.3)
+
+
+def test_request_headers_match_the_app():
+    h = nl.request_headers("tok", "1e0d3836-aaaa-bbbb-cccc-0123456789ab", "uid1")
+    assert list(h) == [
+        "x-package-name",
+        "Accept",
+        "x-user-premium",
+        "Authorization",
+        "Accept-Encoding",
+        "Accept-Language",
+        "Content-Type",
+        "User-Agent",
+        "x-device-id",
+        "Connection",
+        "x-package-version",
+    ]
+    assert h["x-package-name"] == "com.nbn23.germanapp"
+    assert h["Accept"] == "*/*"
+    assert h["x-user-premium"] == "false"
+    assert h["Authorization"] == "Bearer tok"
+    assert h["Accept-Encoding"] == "gzip, deflate, br"
+    assert h["Accept-Language"] == "en-US,en;q=0.9"
+    assert h["Content-Type"] == "application/json"
+    assert h["User-Agent"] == "com.nbn23.germanapp/2.17.0 (uid=uid1)"
+    assert h["x-device-id"] == "1E0D3836-AAAA-BBBB-CCCC-0123456789AB"
+    assert h["Connection"] == "keep-alive"
+    assert h["x-package-version"] == "2.17.0"
+    assert "x-set-device-id" not in h and "x-platform" not in h
+    assert nl.request_headers("t", "d", "u", brotli=False)["Accept-Encoding"] == "gzip, deflate"
+
+
+def test_request_headers_for_device_registration():
+    h = nl.request_headers("tok", "abc", "uid1", set_device=True)
+    assert h["x-set-device-id"] == "true"
+    assert "x-user-premium" not in h
+    assert h["x-device-id"] == "ABC"
+
+
+def test_create_user_variables():
+    v = nl.create_user_variables("Max M", "max@example.invalid", False)["user"]
+    assert v == {
+        "name": "Max M",
+        "email": "max@example.invalid",
+        "provider": "CUSTOM",
+        "pushToken": None,
+        "appVersion": "2.17.0",
+        "language": "EN",
+        "platform": "IOS",
+        "platformVersion": "27.2",
+        "emailVerified": False,
+        "privacyPolicy": True,
+        "businessCommunications": False,
+        "dataTransfer": False,
+        "marketingSegmentation": False,
+    }
+    fallback = nl.create_user_variables(None, " max@example.invalid ", None)["user"]
+    assert fallback["name"] == "max" and fallback["email"] == "max@example.invalid"
+    assert fallback["emailVerified"] is True
+
+
+def test_needs_device_registration_and_upsert_ok():
+    assert nl.needs_device_registration(502, None)
+    assert nl.needs_device_registration(403, {"message": "user-concurrency"})
+    assert not nl.needs_device_registration(403, {"message": "forbidden"})
+    assert not nl.needs_device_registration(401, None)
+    assert not nl.needs_device_registration(200, {"data": {}})
+    assert nl.upsert_user_ok({"data": {"upsertUser": True}})
+    assert not nl.upsert_user_ok({"data": {"upsertUser": False}})
+    assert not nl.upsert_user_ok({"errors": [{"message": "x"}]})
+    assert not nl.upsert_user_ok(None)
