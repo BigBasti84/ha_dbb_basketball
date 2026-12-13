@@ -48,5 +48,5 @@ jobs:
 
       - name: Run pytest
         run: |
-          pip install pytest
+          pip install pytest aiohttp
           python -m pytest tests -q

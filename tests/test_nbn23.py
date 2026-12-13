@@ -521,7 +521,7 @@ def test_create_user_variables():
 
 
 def test_needs_device_registration_and_upsert_ok():
-    assert nl.needs_device_registration(502, None)
+    assert not nl.needs_device_registration(502, None)  # v0.4.4: 502 = User-Agent, not the device
     assert nl.needs_device_registration(403, {"message": "user-concurrency"})
     assert not nl.needs_device_registration(403, {"message": "forbidden"})
     assert not nl.needs_device_registration(401, None)
@@ -530,3 +530,79 @@ def test_needs_device_registration_and_upsert_ok():
     assert not nl.upsert_user_ok({"data": {"upsertUser": False}})
     assert not nl.upsert_user_ok({"errors": [{"message": "x"}]})
     assert not nl.upsert_user_ok(None)
+
+
+# --------------------------------------------------------------------------- own session, User-Agent on the wire (v0.4.4)
+
+
+def test_sent_headers_check_names_only():
+    names, ok = nl.sent_headers_check({"Authorization": "Bearer secret", "user-agent": "com.nbn23.germanapp/2.17.0 (uid=x)"})
+    assert names == ["Authorization", "user-agent"] and ok
+    assert "secret" not in " ".join(names)
+    assert nl.sent_headers_check({"User-Agent": "HomeAssistant/2026.12.2 aiohttp/3.13"})[1] is False
+    assert nl.sent_headers_check({})[1] is False
+
+
+def _load_nbn23_client():
+    """nbn23.py (HA-free) with its relative imports, without the package __init__ (needs HA)."""
+    import types
+
+    pkg_dir = ROOT / "custom_components" / "dbb_basketball"
+    if "dbb_pkg.nbn23" in sys.modules:
+        return sys.modules["dbb_pkg.nbn23"]
+    pkg = types.ModuleType("dbb_pkg")
+    pkg.__path__ = [str(pkg_dir)]
+    sys.modules["dbb_pkg"] = pkg
+    spec = importlib.util.spec_from_file_location("dbb_pkg.nbn23", pkg_dir / "nbn23.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["dbb_pkg.nbn23"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="nbn23.py uses asyncio.timeout (Python 3.11+, as HA)")
+def test_request_through_the_account_session_carries_the_app_user_agent(monkeypatch, caplog):
+    """A GraphQL call through the integration's own session puts the app's User-Agent on the wire."""
+    import asyncio
+    import logging
+    import time
+
+    pytest.importorskip("aiohttp")
+    from aiohttp import web
+
+    client = _load_nbn23_client()
+    seen = []
+
+    async def graphql(request):
+        seen.append(dict(request.headers))
+        return web.json_response({"data": {"teamSchedule": []}})
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/graphql", graphql)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        monkeypatch.setattr(client, "GRAPHQL_URL", f"http://127.0.0.1:{port}/graphql")
+        account = client.Nbn23Account(client.create_session(), "key", "refresh", "1e0d3836-aaaa-bbbb-cccc-0123456789ab")
+        account._id_token, account._expires, account._uid = "tok", time.monotonic() + 3600, "uid1"
+        try:
+            payload = await account.team_schedule("53840", "446829")
+        finally:
+            await account.async_close()
+            await runner.cleanup()
+        assert account._session.closed
+        return payload
+
+    with caplog.at_level(logging.DEBUG, logger=client.__name__):
+        assert asyncio.run(run()) == {"data": {"teamSchedule": []}}
+    assert len(seen) == 1
+    sent = seen[0]
+    assert sent["User-Agent"] == "com.nbn23.germanapp/2.17.0 (uid=uid1)"
+    assert sent["x-device-id"] == "1E0D3836-AAAA-BBBB-CCCC-0123456789AB"
+    assert sent["x-package-name"] == "com.nbn23.germanapp" and "x-set-device-id" not in sent
+    trace = [r.getMessage() for r in caplog.records if "request headers sent" in r.getMessage()]
+    assert trace and trace[0].endswith("User-Agent starts with the app's: True")
+    assert "tok" not in trace[0] and "uid1" not in trace[0] and "1E0D3836" not in trace[0]

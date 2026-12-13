@@ -28,6 +28,7 @@ from .nbn23_logic import (
     device_header_id,
     needs_device_registration,
     request_headers,
+    sent_headers_check,
     token_expiry,
     upsert_user_ok,
 )
@@ -48,6 +49,44 @@ LOOKUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:lookup"
 PROJECT_KEY = "dbbBY"
 TIMEOUT = 30
 TOKEN_MARGIN = 300  # refresh the 1 h ID token 5 min before it expires
+
+
+_ua_warned = False
+
+
+async def _on_request_headers_sent(
+    session: aiohttp.ClientSession, ctx: Any, params: aiohttp.TraceRequestHeadersSentParams
+) -> None:
+    """DEBUG: which headers went on the wire for a GraphQL call (names only, never values)."""
+    global _ua_warned  # noqa: PLW0603
+    if not params.url.path.endswith("/graphql"):
+        return
+    names, ua_ok = sent_headers_check(params.headers)
+    _LOGGER.debug(
+        "DBB.Scores request headers sent: %s; User-Agent starts with the app's: %s",
+        ", ".join(names),
+        ua_ok,
+    )
+    if not ua_ok and not _ua_warned:
+        _ua_warned = True
+        _LOGGER.warning(
+            "DBB.Scores request went out without the app's User-Agent (the server answers 502); headers: %s",
+            ", ".join(names),
+        )
+
+
+def create_session(ssl_context: Any = None) -> aiohttp.ClientSession:
+    """The account's own HTTP session (not Home Assistant's shared one).
+
+    The shared session identifies as Home Assistant; NBN23 answers every request
+    without the app's User-Agent with an HTML 502. This session has no default
+    headers, so the per-request app headers are exactly what is sent; a trace
+    logs the sent header names at DEBUG. Close it with ``Nbn23Account.async_close``.
+    """
+    trace = aiohttp.TraceConfig()
+    trace.on_request_headers_sent.append(_on_request_headers_sent)
+    connector = aiohttp.TCPConnector(ssl=ssl_context if ssl_context is not None else True)
+    return aiohttp.ClientSession(connector=connector, trace_configs=[trace])
 
 
 class Nbn23Error(Exception):
@@ -148,6 +187,11 @@ class Nbn23Account:
         self.device_registered = False
         self.auth_failed = False
         self.entry_id: str | None = None
+
+    async def async_close(self) -> None:
+        """Close the HTTP session (the account owns it, see ``create_session``)."""
+        if not self._session.closed:
+            await self._session.close()
 
     async def async_validate(self) -> None:
         """Get a first ID token (raises Nbn23AuthError when the refresh token is rejected)."""
@@ -363,7 +407,7 @@ class Nbn23Account:
         status, payload = await self._send(operation, variables, query)
         retry = False
         if status in (401, 502):
-            # fresh ID token first (401: expired; 502: the server's answer to tokens it rejects)
+            # fresh ID token first (401: expired; 502: also the answer to a missing app User-Agent)
             _LOGGER.debug("DBB.Scores %s: HTTP %s, refreshing the ID token", operation, status)
             await self._ensure_token(force=True)
             retry = True

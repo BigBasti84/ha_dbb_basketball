@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.4] - 2026-12-13 – DBB.Scores: own HTTP session so the app's User-Agent goes on the wire
+
+### Fixed
+
+- DBB.Scores (NBN23) calls answered HTML 502: the backend answers every request without the app's `User-Agent` (`com.nbn23.germanapp/…`) with that 502 (isolation tests from the chat, 2026-12-13). The account now uses its **own aiohttp session** (no default headers, HA's preloaded SSL context) instead of Home Assistant's shared session, which identifies as Home Assistant; the per-request app headers are exactly what is sent. The session is closed when the account entry unloads or HA stops.
+- A 502 no longer triggers the device registration (`CreateUser`); only 403 `user-concurrency` does. The registration right after setup stays as in v0.4.3. A 502 still forces one token refresh and one retry.
+
+### Added
+
+- DEBUG trace of every GraphQL request (`aiohttp` `TraceConfig`, `on_request_headers_sent`): the names of the headers that went on the wire and whether `User-Agent` starts with `com.nbn23.germanapp/` – never header values (Authorization, x-device-id, uid). If a request goes out without the app's User-Agent, one WARNING says so.
+- Tests: header-name check helper; a GraphQL call through the integration's own session against a local test server carries the app's User-Agent and x-device-id on the wire (runs in CI, Python 3.11+); `tests_ha` route the own session through the aiohttp mock. CI installs `aiohttp` for the unit tests.
+
+### Dashboard notes
+
+- No entity changes.
+- With DBB.Scores working: `sensor.slama_jama_u12_spieler_schnitt` attribute `quelle` "DBB.Scores (Spielbericht)" (13.0); `sensor.slama_jama_u10_spieler_schnitt` / `sensor.slama_jama_u10_spielerstatistik` get values (26.3).
+
 ## [0.4.3] - 2026-12-13 – DBB.Scores: the app's exact request headers and device registration
 
 ### Fixed

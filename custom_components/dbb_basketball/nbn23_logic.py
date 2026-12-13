@@ -133,6 +133,24 @@ def request_headers(
     return headers
 
 
+APP_USER_AGENT_PREFIX = f"{PACKAGE_NAME}/"
+
+
+def sent_headers_check(headers: Any) -> tuple[list[str], bool]:
+    """Names of the headers that went on the wire and whether ``User-Agent`` is the app's.
+
+    Only names and a prefix check: never values (Authorization, x-device-id and
+    the uid in the User-Agent are secrets).
+    """
+    names: list[str] = []
+    user_agent = ""
+    for name, value in headers.items():
+        names.append(name)
+        if name.lower() == "user-agent" and not user_agent:
+            user_agent = value or ""
+    return names, user_agent.startswith(APP_USER_AGENT_PREFIX)
+
+
 def create_user_variables(name: str | None, email: str, email_verified: bool | None) -> dict[str, Any]:
     """Variables of the app's ``CreateUser`` (device registration).
 
@@ -160,9 +178,7 @@ def create_user_variables(name: str | None, email: str, email_verified: bool | N
 
 
 def needs_device_registration(status: int, payload: Any) -> bool:
-    """502 (unregistered device crashes the server) or 403 ``user-concurrency``."""
-    if status == 502:
-        return True
+    """Only 403 ``user-concurrency`` (a 502 comes from a missing/foreign User-Agent, not the device)."""
     return status == 403 and isinstance(payload, dict) and payload.get("message") == "user-concurrency"
 
 

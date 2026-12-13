@@ -10,9 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util.ssl import get_default_context
 
 from .const import (
     CONF_API_KEY,
@@ -26,7 +27,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import DbbCoordinator, DbbLiveCoordinator, DbbStatsCoordinator
-from .nbn23 import Nbn23Account, Nbn23AuthError, Nbn23Error
+from .nbn23 import Nbn23Account, Nbn23AuthError, Nbn23Error, create_session
 
 type DbbConfigEntry = ConfigEntry[Any]
 
@@ -58,6 +59,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: DbbConfigEntry) -> bool
     if is_account_entry(entry):
         if hass.data.get(DATA_ACCOUNT) is entry.runtime_data:
             hass.data.pop(DATA_ACCOUNT, None)
+        await entry.runtime_data.async_close()
         _refresh_teams(hass)
         return True
     coordinator: DbbCoordinator = entry.runtime_data
@@ -76,8 +78,10 @@ async def _async_setup_account(hass: HomeAssistant, entry: DbbConfigEntry) -> bo
         device_id = device_id.upper()
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_DEVICE_ID: device_id})
 
+    # own session: Home Assistant's shared one sends its own User-Agent, which
+    # the NBN23 backend answers with an HTML 502 (see nbn23.create_session)
     account = Nbn23Account(
-        async_get_clientsession(hass),
+        create_session(get_default_context()),
         entry.data[CONF_API_KEY],
         entry.data[CONF_REFRESH_TOKEN],
         device_id,
@@ -87,9 +91,19 @@ async def _async_setup_account(hass: HomeAssistant, entry: DbbConfigEntry) -> bo
     try:
         await account.async_validate()
     except Nbn23AuthError as err:
+        await account.async_close()
         raise ConfigEntryAuthFailed(str(err)) from err
     except Nbn23Error as err:
+        await account.async_close()
         raise ConfigEntryNotReady(str(err)) from err
+    except Exception:
+        await account.async_close()
+        raise
+
+    async def close_on_stop(_event: Event) -> None:
+        await account.async_close()
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_CLOSE, close_on_stop))
     account.entry_id = entry.entry_id
     entry.runtime_data = account
     hass.data[DATA_ACCOUNT] = account

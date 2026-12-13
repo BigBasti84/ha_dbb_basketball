@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import pathlib
 import zoneinfo
+from unittest.mock import patch
 
 import pytest
 from freezegun import freeze_time
@@ -44,6 +45,16 @@ NOW = dt.datetime(2026, 12, 12, 22, 40, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
+
+
+@pytest.fixture(autouse=True)
+def nbn23_session_mocked(hass, aioclient_mock):
+    """The account's own session (v0.4.4) goes through the aiohttp mock as well."""
+    with patch(
+        "custom_components.dbb_basketball.create_session",
+        side_effect=lambda *_a, **_k: aioclient_mock.create_session(hass.loop),
+    ):
+        yield
 
 
 @pytest.fixture
