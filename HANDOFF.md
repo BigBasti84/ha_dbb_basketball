@@ -11,6 +11,7 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 - Home Assistant update entity: `update.dbb_basketball`
 - Tests: 86 unit tests green locally (Python 3.9 venv, aiohttp 3.13.5); the two 3.11+ tests (on-the-wire User-Agent, diagnose against a local server) were run here with an `asyncio.timeout` shim: green; CI runs them on 3.12. `tests_ha/` **not run** (no Python ≥ 3.12 on this Mac); `__init__.py` changed (new `async_setup` with the service, `CONFIG_SCHEMA`, a 30 s `async_call_later` per account entry, cancelled on unload).
 - DBB.Scores account: the "DBB.Scores-Konto" entry exists since 2026-12-13 14:30 (added by the user).
+- Installed in HA (2026-12-13 16:32): OK – installed_version v0.4.5 via Marketplace, one restart (16:30, HA back, integration loaded 16:31:02). Release and Validate workflows green (Release run https://github.com/BigBasti84/ha_dbb_basketball/actions/runs/49127933091). No ERROR entries from dbb_basketball (only the 502 WARNINGs). Dashboard notes: no entity changes; service `dbb_basketball.nbn23_diagnose` registered and callable; `sensor.slama_jama_u12_spieler_schnitt` 10.0 / `_u12_spielerstatistik` 6 (`quelle` "DBB (offiziell)"), `sensor.slama_jama_u10_spieler_schnitt` / `_u10_spielerstatistik` `unknown`, live sensors `kein_spiel`. **Diagnose result: all 7 variants 502 inside HA → request 7 Blocked again, no v0.4.6 (see Code requests).**
 
 ## Code requests
 
@@ -67,6 +68,16 @@ Process:
      2. Release v0.4.5, install, restart, call the service (`ha_call_service("dbb_basketball", "nbn23_diagnose")`), read the WARNING lines.
      3. Then **fix in the same run** based on the result: if the plain session (B/E) works where the HA session (A/D) gives 502, use the plain session (or `async_create_clientsession` with `ssl=ssl.create_default_context()` / the variant that works) for NBN23 calls only; if F works but E not, send the body with `data=` (stdlib JSON, same separators as the app); if G works, registration works – keep the `CreateUser` flow. Release again (v0.4.6) and verify the Done-when (13.0 U12 / 26.3 U10, `quelle` "DBB.Scores (Spielbericht)", no 502). Keep the diagnostics service until the chat confirms, then remove it in a later release.
      4. If every variant gives 502 inside HA, write Blocked with the 7 status lines.
+   Blocked (2026-12-13): v0.4.5 installed 16:30; `nbn23_diagnose` ran at 16:31:32 (30 s after setup) and again by service call at 16:31:57 with identical results – **every variant answers HTTP 502** inside HA, so step 3 (fix as v0.4.6) had nothing to build on:
+     - `A no token, integration session: HTTP 502, body: <!doctype html><meta charset="utf-8"><meta name=viewport con`
+     - `B no token, plain ClientSession: HTTP 502, body: <!doctype html><meta charset="utf-8"><meta name=viewport con`
+     - `C no token, integration session + Python default SSL: HTTP 502, body: <!doctype html><meta charset="utf-8"><meta name=viewport con`
+     - `D teamSchedule, integration session: HTTP 502, body: <!doctype html>…` (same body)
+     - `E teamSchedule, plain ClientSession: HTTP 502, body: <!doctype html>…` (same body)
+     - `F teamSchedule, plain ClientSession, data=json.dumps: HTTP 502, body: <!doctype html>…` (same body)
+     - `G teamSchedule, plain ClientSession + x-set-device-id: HTTP 502, body: <!doctype html>…` (same body)
+     - Sent values (all three session kinds): `User-Agent 'com.nbn23.germanapp/2.17.0 (uid=<uid>)'`, `Accept-Encoding 'gzip, deflate, br'` (HA has Brotli, so `br` is sent as by the app and the Mac test).
+     So even A/B (no token, plain `aiohttp.ClientSession()`, Python default SSL) give 502 where curl from the same HA host gives 401: the difference is not HA's session, SSL context, JSON serialiser, token or device registration, and the User-Agent/Accept-Encoding values are as in the Mac test. What is left is HA's Python runtime itself (Python 3.13 + its OpenSSL → TLS ClientHello / ALPN fingerprint, or HTTP/1.1 header casing/order from aiohttp on that Python) versus the Mac's Python 3.9 + LibreSSL and curl. **Needed from the chat:** a test from inside the HA container's Python (e.g. Terminal & SSH app: `docker exec homeassistant python3 -c '<aiohttp request like A>'`, plus the same with `urllib.request`/`http.client`), or a comparison of TLS details (`openssl s_client -connect internal.nbn23.app:443 -alpn http/1.1` from the HA host vs. curl), and a decision on what to try next. The diagnostics service stays in place until the chat confirms. DBB fallback stays active (`quelle` "DBB (offiziell)").
 
 ## Dashboard requests
 
