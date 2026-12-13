@@ -1,0 +1,909 @@
+{
+ "operationName": "teamSchedule",
+ "variables": {
+  "projectKey": "dbbBY",
+  "competitionFid": "53867",
+  "teamFid": "459975"
+ },
+ "query": "query teamSchedule($projectKey: String!, $competitionFid: String!, $teamFid: String!) {\n  teamMatch(\n    projectKey: $projectKey\n    competitionFid: $competitionFid\n    teamFid: $teamFid\n  ) {\n    fid\n    court {\n      place\n      address\n      town\n      __typename\n    }\n    date\n    winner\n    homeTeam {\n      id\n      name\n      logo\n      stats {\n        wins\n        losses\n        __typename\n      }\n      __typename\n    }\n    awayTeam {\n      id\n      name\n      logo\n      stats {\n        wins\n        losses\n        __typename\n      }\n      __typename\n    }\n    scores {\n      total {\n        homeScore\n        awayScore\n        __typename\n      }\n      partials {\n        homeScore\n        awayScore\n        period\n        __typename\n      }\n      __typename\n    }\n    configuration {\n      periodNum\n      __typename\n    }\n    timeStatus {\n      status\n      period\n      time\n      __typename\n    }\n    hasVideo\n    __typename\n  }\n}",
+ "response": {
+  "data": {
+   "teamMatch": [
+    {
+     "fid": "2909919",
+     "court": {
+      "place": "Ballsporthalle Gröbenzell",
+      "address": "Wildmoosstr. 36, 82194 Gröbenzell",
+      "town": "Gröbenzell",
+      "__typename": "Court"
+     },
+     "date": "2026-10-25T08:00:00.000Z",
+     "winner": "459975",
+     "homeTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459974",
+      "name": "SC Vierkirchen",
+      "logo": null,
+      "stats": {
+       "wins": 1,
+       "losses": 6,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 102,
+       "awayScore": 6,
+       "__typename": "Total"
+      },
+      "partials": [
+       {
+        "homeScore": 14,
+        "awayScore": 0,
+        "period": 1,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 10,
+        "awayScore": 0,
+        "period": 2,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 8,
+        "awayScore": 2,
+        "period": 3,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 16,
+        "awayScore": 0,
+        "period": 4,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 9,
+        "awayScore": 2,
+        "period": 5,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 19,
+        "awayScore": 0,
+        "period": 6,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 14,
+        "awayScore": 2,
+        "period": 7,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 12,
+        "awayScore": 0,
+        "period": 8,
+        "__typename": "Partials"
+       }
+      ],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "CLOSED",
+      "period": 8,
+      "time": 0,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909927",
+     "court": {
+      "place": "Ballsporthalle Gröbenzell",
+      "address": "Wildmoosstr. 36, 82194 Gröbenzell",
+      "town": "Gröbenzell",
+      "__typename": "Court"
+     },
+     "date": "2026-11-21T08:00:00.000Z",
+     "winner": "459975",
+     "homeTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "460380",
+      "name": "Gautinger Sportclub e.V.",
+      "logo": "https://www.basketball-bund.net/media/team/313149/logo",
+      "stats": {
+       "wins": 0,
+       "losses": 5,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 20,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [
+       {
+        "homeScore": 18,
+        "awayScore": 0,
+        "period": 1,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 4,
+        "awayScore": 7,
+        "period": 2,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 14,
+        "awayScore": 3,
+        "period": 3,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 10,
+        "awayScore": 5,
+        "period": 4,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 10,
+        "awayScore": 0,
+        "period": 5,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 19,
+        "awayScore": 2,
+        "period": 6,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 11,
+        "awayScore": 4,
+        "period": 7,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 11,
+        "awayScore": 6,
+        "period": 8,
+        "__typename": "Partials"
+       }
+      ],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "CLOSED",
+      "period": 8,
+      "time": 0,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909945",
+     "court": {
+      "place": "Ballsporthalle Gröbenzell",
+      "address": "Wildmoosstr. 36, 82194 Gröbenzell",
+      "town": "Gröbenzell",
+      "__typename": "Court"
+     },
+     "date": "2027-01-31T08:00:00.000Z",
+     "winner": null,
+     "homeTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "447052",
+      "name": "SV Mammendorf",
+      "logo": "https://www.basketball-bund.net/media/team/313160/logo",
+      "stats": {
+       "wins": 2,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 0,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "NOT_STARTED",
+      "period": null,
+      "time": null,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909954",
+     "court": {
+      "place": "Ballsporthalle Gröbenzell",
+      "address": "Wildmoosstr. 36, 82194 Gröbenzell",
+      "town": "Gröbenzell",
+      "__typename": "Court"
+     },
+     "date": "2027-02-28T08:00:00.000Z",
+     "winner": null,
+     "homeTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459978",
+      "name": "TuS Fürstenfeldbruck",
+      "logo": "https://www.basketball-bund.net/media/team/165468/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 3,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 0,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "NOT_STARTED",
+      "period": null,
+      "time": null,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909960",
+     "court": {
+      "place": "Ballsporthalle Gröbenzell",
+      "address": "Wildmoosstr. 36, 82194 Gröbenzell",
+      "town": "Gröbenzell",
+      "__typename": "Court"
+     },
+     "date": "2027-03-14T08:00:00.000Z",
+     "winner": null,
+     "homeTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459973",
+      "name": "ESV München",
+      "logo": "https://www.basketball-bund.net/media/team/287751/logo",
+      "stats": {
+       "wins": 5,
+       "losses": 0,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 0,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "NOT_STARTED",
+      "period": null,
+      "time": null,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909963",
+     "court": {
+      "place": "Ballsporthalle Gröbenzell",
+      "address": "Wildmoosstr. 36, 82194 Gröbenzell",
+      "town": "Gröbenzell",
+      "__typename": "Court"
+     },
+     "date": "2027-04-11T07:00:00.000Z",
+     "winner": null,
+     "homeTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459976",
+      "name": "SV Germering",
+      "logo": "https://www.basketball-bund.net/media/team/165322/logo",
+      "stats": {
+       "wins": 5,
+       "losses": 1,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 0,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "NOT_STARTED",
+      "period": null,
+      "time": null,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909917",
+     "court": {
+      "place": "Mehrzweckhalle",
+      "address": "Schulstraße 3, 82291 Mammendorf",
+      "town": "Mammendorf",
+      "__typename": "Court"
+     },
+     "date": "2026-10-17T08:00:00.000Z",
+     "winner": "447052",
+     "homeTeam": {
+      "id": "447052",
+      "name": "SV Mammendorf",
+      "logo": "https://www.basketball-bund.net/media/team/313160/logo",
+      "stats": {
+       "wins": 2,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 20,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "CLOSED",
+      "period": 0,
+      "time": 0,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909926",
+     "court": {
+      "place": "Graf-Rasso-Gymnasium",
+      "address": "Münchner Str. 69, 82256 Fürstenfeldbruck",
+      "town": "Fürstenfeldbruck",
+      "__typename": "Court"
+     },
+     "date": "2026-11-14T11:15:00.000Z",
+     "winner": "459975",
+     "homeTeam": {
+      "id": "459978",
+      "name": "TuS Fürstenfeldbruck",
+      "logo": "https://www.basketball-bund.net/media/team/165468/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 3,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 45,
+       "awayScore": 73,
+       "__typename": "Total"
+      },
+      "partials": [
+       {
+        "homeScore": 6,
+        "awayScore": 6,
+        "period": 1,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 7,
+        "awayScore": 17,
+        "period": 2,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 9,
+        "awayScore": 9,
+        "period": 3,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 6,
+        "awayScore": 11,
+        "period": 4,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 4,
+        "awayScore": 8,
+        "period": 5,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 6,
+        "awayScore": 2,
+        "period": 6,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 3,
+        "awayScore": 16,
+        "period": 7,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 4,
+        "awayScore": 4,
+        "period": 8,
+        "__typename": "Partials"
+       }
+      ],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "CLOSED",
+      "period": 8,
+      "time": 0,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909932",
+     "court": {
+      "place": "Sportpark Nymphenburg",
+      "address": "Margarethe-Danzi-Str. 21, 80639 München",
+      "town": "München",
+      "__typename": "Court"
+     },
+     "date": "2026-11-29T09:30:00.000Z",
+     "winner": "459973",
+     "homeTeam": {
+      "id": "459973",
+      "name": "ESV München",
+      "logo": "https://www.basketball-bund.net/media/team/287751/logo",
+      "stats": {
+       "wins": 5,
+       "losses": 0,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 64,
+       "awayScore": 29,
+       "__typename": "Total"
+      },
+      "partials": [
+       {
+        "homeScore": 6,
+        "awayScore": 8,
+        "period": 1,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 5,
+        "awayScore": 3,
+        "period": 2,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 6,
+        "awayScore": 0,
+        "period": 3,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 8,
+        "awayScore": 10,
+        "period": 4,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 11,
+        "awayScore": 2,
+        "period": 5,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 6,
+        "awayScore": 0,
+        "period": 6,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 8,
+        "awayScore": 6,
+        "period": 7,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 14,
+        "awayScore": 0,
+        "period": 8,
+        "__typename": "Partials"
+       }
+      ],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "CLOSED",
+      "period": 8,
+      "time": 0,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909935",
+     "court": {
+      "place": "Max-Born-Gymnasium",
+      "address": "Max-Reger-Str., 82110 Germering",
+      "town": "Germering",
+      "__typename": "Court"
+     },
+     "date": "2026-12-06T09:00:00.000Z",
+     "winner": "459976",
+     "homeTeam": {
+      "id": "459976",
+      "name": "SV Germering",
+      "logo": "https://www.basketball-bund.net/media/team/165322/logo",
+      "stats": {
+       "wins": 5,
+       "losses": 1,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 64,
+       "awayScore": 40,
+       "__typename": "Total"
+      },
+      "partials": [
+       {
+        "homeScore": 4,
+        "awayScore": 3,
+        "period": 1,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 2,
+        "awayScore": 8,
+        "period": 2,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 6,
+        "awayScore": 2,
+        "period": 3,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 5,
+        "awayScore": 2,
+        "period": 4,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 3,
+        "awayScore": 6,
+        "period": 5,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 23,
+        "awayScore": 0,
+        "period": 6,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 4,
+        "awayScore": 14,
+        "period": 7,
+        "__typename": "Partials"
+       },
+       {
+        "homeScore": 17,
+        "awayScore": 5,
+        "period": 8,
+        "__typename": "Partials"
+       }
+      ],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "CLOSED",
+      "period": 8,
+      "time": 0,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909947",
+     "court": {
+      "place": "Mehrzweckhalle Vierkirchen",
+      "address": "Freisingerstr. 49, 85256 Vierkirchen",
+      "town": "Vierkirchen",
+      "__typename": "Court"
+     },
+     "date": "2027-04-25T07:30:00.000Z",
+     "winner": null,
+     "homeTeam": {
+      "id": "459974",
+      "name": "SC Vierkirchen",
+      "logo": null,
+      "stats": {
+       "wins": 1,
+       "losses": 6,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 0,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "NOT_STARTED",
+      "period": null,
+      "time": null,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    },
+    {
+     "fid": "2909955",
+     "court": {
+      "place": "Realschule",
+      "address": "Birkenstr. 1, 82131 Gauting",
+      "town": "Gauting",
+      "__typename": "Court"
+     },
+     "date": "2027-03-06T09:00:00.000Z",
+     "winner": null,
+     "homeTeam": {
+      "id": "460380",
+      "name": "Gautinger Sportclub e.V.",
+      "logo": "https://www.basketball-bund.net/media/team/313149/logo",
+      "stats": {
+       "wins": 0,
+       "losses": 5,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "awayTeam": {
+      "id": "459975",
+      "name": "Slama Jama Gröbenzell",
+      "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+      "stats": {
+       "wins": 3,
+       "losses": 2,
+       "__typename": "CompetitionTeamStats"
+      },
+      "__typename": "Team"
+     },
+     "scores": {
+      "total": {
+       "homeScore": 0,
+       "awayScore": 0,
+       "__typename": "Total"
+      },
+      "partials": [],
+      "__typename": "Scores"
+     },
+     "configuration": {
+      "periodNum": 8,
+      "__typename": "Configuration"
+     },
+     "timeStatus": {
+      "status": "NOT_STARTED",
+      "period": null,
+      "time": null,
+      "__typename": "TimeStatus"
+     },
+     "hasVideo": null,
+     "__typename": "Match"
+    }
+   ]
+  }
+ },
+ "recorded": "2026-12-13T13:56+01:00"
+}

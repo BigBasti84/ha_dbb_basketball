@@ -18,14 +18,24 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 
 from custom_components.dbb_basketball.const import (
     BASE_URL,
+    CONF_API_KEY,
+    CONF_DEVICE_ID,
+    CONF_EMAIL,
+    CONF_ENTRY_TYPE,
+    CONF_NBN23_PLAYER_FID,
+    CONF_PASSWORD,
     CONF_PLAYER_PERSON_ID,
+    CONF_REFRESH_TOKEN,
     CONF_TEAM_ID,
     DOMAIN,
+    ENTRY_TYPE_ACCOUNT,
     SCORERS_URL,
 )
+from custom_components.dbb_basketball.nbn23 import GRAPHQL_URL, REFRESH_URL, SEND_OOB_URL, SIGN_IN_URL
 
 FIX = pathlib.Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 NOW = dt.datetime(2026, 12, 12, 22, 40, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
@@ -113,7 +123,10 @@ async def test_u10_computed_table(hass: HomeAssistant, dbb_api):
 
 async def test_config_flow(hass: HomeAssistant, dbb_api):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-    assert result["type"] is FlowResultType.FORM
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["team", "account"]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "team"})
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "team"
 
     bad = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TEAM_ID: 999})
     assert bad["errors"] == {CONF_TEAM_ID: "team_not_found"}
@@ -222,3 +235,144 @@ async def test_options_flow_sets_and_clears_player(hass: HomeAssistant, dbb_api)
     assert entry.options == {}
     assert hass.states.get("sensor.slama_jama_u12_spieler_schnitt") is None
     assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "313156_spieler_schnitt") is None
+
+
+# --------------------------------------------------------------------------- DBB.Scores (NBN23)
+
+NBN23_FIXTURES = {
+    ("teamSchedule", "446829"): "nbn23_schedule_53840_446829_2026-12-13",
+    ("teamSchedule", "459975"): "nbn23_schedule_53867_459975_2026-12-13",
+    ("getTeam", "446829"): "nbn23_team_53840_446829_2026-12-13",
+    ("getTeam", "459975"): "nbn23_team_53867_459975_2026-12-13",
+    ("GetPlayerInfo", "4529452"): "nbn23_playerinfo_53840_4529452_2026-12-13",
+    ("GetPlayerInfo", "4334541"): "nbn23_playerinfo_53867_4334541_2026-12-13",
+}
+
+
+def _graphql(method, url, data):
+    body = json.loads(data) if isinstance(data, (str, bytes)) else data
+    op = body["operationName"]
+    v = body["variables"]
+    key = v.get("teamFid") or v.get("fid")
+    if op == "GetPlayerInfo":
+        key = v["fid"]
+    name = NBN23_FIXTURES.get((op, key))
+    if name is None:  # BoxscoresByTeam / MatchBoxscore: not recorded -> GraphQL error
+        return AiohttpClientMockResponse(method, url, json={"errors": [{"message": "not recorded"}]})
+    response = json.loads((FIX / f"{name}.json").read_text(encoding="utf-8"))["response"]
+    return AiohttpClientMockResponse(method, url, json=response)
+
+
+@pytest.fixture
+def nbn23_api(dbb_api):
+    dbb_api.post(REFRESH_URL, json={"id_token": "id", "expires_in": "3600", "user_id": "uid"})
+    dbb_api.post(GRAPHQL_URL, side_effect=_graphql)
+    return dbb_api
+
+
+def _account_entry(hass: HomeAssistant) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="DBB.Scores-Konto",
+        unique_id="dbb_scores_account",
+        data={
+            CONF_ENTRY_TYPE: ENTRY_TYPE_ACCOUNT,
+            CONF_API_KEY: "key",
+            CONF_EMAIL: "user@example.invalid",
+            CONF_REFRESH_TOKEN: "refresh",
+            CONF_DEVICE_ID: "device",
+        },
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_without_account_works_as_before(hass: HomeAssistant, dbb_api):
+    await _setup(hass, 313156, "Slama Jama U12", {CONF_PLAYER_PERSON_ID: 1090674, CONF_NBN23_PLAYER_FID: "4529452"})
+    stats = hass.states.get("sensor.slama_jama_u12_spielerstatistik")
+    assert stats.attributes["quelle"] == "DBB (offiziell)"
+    paul = hass.states.get("sensor.slama_jama_u12_spieler_schnitt")
+    assert float(paul.state) == 10.0 and paul.attributes["quelle"] == "DBB (offiziell)"
+    live = hass.states.get("sensor.slama_jama_u12_live_spiel")
+    assert live.state == "kein_spiel"
+    assert hass.states.get("binary_sensor.slama_jama_u12_spiel_laeuft").state == "off"
+
+
+async def test_u12_with_account_uses_scoresheet(hass: HomeAssistant, nbn23_api):
+    with freeze_time(NOW):
+        account = _account_entry(hass)
+        assert await hass.config_entries.async_setup(account.entry_id)
+    await _setup(hass, 313156, "Slama Jama U12", {CONF_PLAYER_PERSON_ID: 1090674, CONF_NBN23_PLAYER_FID: "4529452"})
+    stats = hass.states.get("sensor.slama_jama_u12_spielerstatistik")
+    assert stats.attributes["quelle"] == "DBB.Scores (Spielbericht)"
+    assert all("Player" not in r["name"] for r in stats.attributes["spieler"])
+    paul = hass.states.get("sensor.slama_jama_u12_spieler_schnitt")
+    assert float(paul.state) == 13.0
+    assert (paul.attributes["punkte"], paul.attributes["spiele"], paul.attributes["freiwuerfe"]) == (65, 5, "1/8")
+    assert paul.attributes["statistik_ausstehend"] == []
+
+
+async def test_u10_with_account_gets_statistics(hass: HomeAssistant, nbn23_api):
+    with freeze_time(NOW):
+        account = _account_entry(hass)
+        assert await hass.config_entries.async_setup(account.entry_id)
+    await _setup(hass, 165476, "Slama Jama U10", {CONF_PLAYER_PERSON_ID: 1090674, CONF_NBN23_PLAYER_FID: "4334541"})
+    paul = hass.states.get("sensor.slama_jama_u10_spieler_schnitt")
+    assert float(paul.state) == 26.3
+    assert hass.states.get("sensor.slama_jama_u10_spielerstatistik") is not None
+    assert hass.states.get("sensor.slama_jama_u10_live_spiel").state == "kein_spiel"
+
+
+async def test_account_flow_and_password_reset(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.post(SEND_OOB_URL, json={"email": "user@example.invalid"})
+    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh", "localId": "uid", "idToken": "id"})
+    aioclient_mock.post(REFRESH_URL, json={"id_token": "id", "expires_in": "3600", "user_id": "uid"})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "account"})
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "account_reset"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: "key", CONF_EMAIL: "user@example.invalid"}
+    )
+    assert result["step_id"] == "account_login"
+    assert "user@example.invalid" in result["description_placeholders"]["reset_note"]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: "key", CONF_EMAIL: "user@example.invalid", CONF_PASSWORD: "pw"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "DBB.Scores-Konto"
+    data = result["data"]
+    assert data[CONF_REFRESH_TOKEN] == "refresh" and CONF_PASSWORD not in data
+    assert data[CONF_DEVICE_ID]
+
+
+async def test_account_flow_wrong_password(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.post(SIGN_IN_URL, status=400, json={"error": {"message": "INVALID_LOGIN_CREDENTIALS"}})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "account"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "account_login"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: "key", CONF_EMAIL: "user@example.invalid", CONF_PASSWORD: "bad"}
+    )
+    assert result["errors"] == {"base": "invalid_auth"}
+
+
+async def test_rejected_refresh_token_starts_reauth(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.post(REFRESH_URL, status=400, json={"error": {"message": "INVALID_REFRESH_TOKEN"}})
+    entry = _account_entry(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is config_entries.ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress()
+    assert any(f["context"]["source"] == config_entries.SOURCE_REAUTH for f in flows)
+
+
+async def test_options_flow_sets_nbn23_player(hass: HomeAssistant, dbb_api):
+    entry = await _setup(hass, 313156, "Slama Jama U12")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    with freeze_time(NOW):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_PLAYER_PERSON_ID: 1090674, CONF_NBN23_PLAYER_FID: " 4529452 "}
+        )
+        await hass.async_block_till_done()
+    assert entry.options == {CONF_PLAYER_PERSON_ID: 1090674, CONF_NBN23_PLAYER_FID: "4529452"}

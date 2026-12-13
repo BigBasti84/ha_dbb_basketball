@@ -1,0 +1,72 @@
+{
+ "operationName": "GetPlayerInfo",
+ "variables": {
+  "projectKey": "dbbBY",
+  "competitionFid": "53867",
+  "teamFid": "459975",
+  "fid": "4334541"
+ },
+ "query": "query GetPlayerInfo($projectKey: String!, $competitionFid: String!, $teamFid: String!, $fid: String!) {\n  player(\n    projectKey: $projectKey\n    competitionFid: $competitionFid\n    fid: $fid\n    teamFid: $teamFid\n  ) {\n    fid\n    name\n    lastName\n    photo\n    competition {\n      freeContent\n      season {\n        id\n        __typename\n      }\n      __typename\n    }\n    uniquePlayer {\n      id\n      __typename\n    }\n    team {\n      name\n      logo\n      fid\n      cmKey\n      __typename\n    }\n    stats {\n      games\n      fibaRating\n      pointsPerGame\n      points\n      reboundPerGame\n      assistsPerGame\n      freeThrows\n      freeThrowsMade\n      freeThrowsFail\n      shotsInArc\n      shotsOutArc\n      freeThrowsPercent\n      shotsInArcPercent\n      shotsOutArcPercent\n      timePlayed\n      inArcThrowsMade\n      inArcThrowsFailed\n      outArcThrowsMade\n      outArcThrowsFailed\n      offensiveRebounds\n      defensiveRebounds\n      turnovers\n      steals\n      blocks\n      plusMinus\n      totalRebounds\n      assists\n      fouls\n      __typename\n    }\n    __typename\n  }\n}",
+ "response": {
+  "data": {
+   "player": {
+    "fid": "4334541",
+    "name": "Paul",
+    "lastName": "Leinmüller",
+    "photo": null,
+    "competition": {
+     "freeContent": false,
+     "season": {
+      "id": "6a6871330078694f2edb74f3",
+      "__typename": "Season"
+     },
+     "__typename": "Competition"
+    },
+    "uniquePlayer": {
+     "id": "68f3596d2d12ee7dfa4bd32c",
+     "__typename": "UniquePlayer"
+    },
+    "team": {
+     "name": "Slama Jama Gröbenzell",
+     "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+     "fid": "459975",
+     "cmKey": "dbb",
+     "__typename": "Team"
+    },
+    "stats": {
+     "games": 4,
+     "fibaRating": 98,
+     "pointsPerGame": 26.25,
+     "points": 105,
+     "reboundPerGame": 0,
+     "assistsPerGame": 0,
+     "freeThrows": 5,
+     "freeThrowsMade": 5,
+     "freeThrowsFail": 2,
+     "shotsInArc": 44,
+     "shotsOutArc": 4,
+     "freeThrowsPercent": 71.42857142857143,
+     "shotsInArcPercent": 100,
+     "shotsOutArcPercent": 100,
+     "timePlayed": 4813,
+     "inArcThrowsMade": 44,
+     "inArcThrowsFailed": 0,
+     "outArcThrowsMade": 4,
+     "outArcThrowsFailed": 0,
+     "offensiveRebounds": 0,
+     "defensiveRebounds": 0,
+     "turnovers": 0,
+     "steals": 0,
+     "blocks": 0,
+     "plusMinus": 121,
+     "totalRebounds": 0,
+     "assists": 0,
+     "fouls": 8,
+     "__typename": "PlayerStats"
+    },
+    "__typename": "Player"
+   }
+  }
+ },
+ "recorded": "2026-12-13T13:56+01:00"
+}

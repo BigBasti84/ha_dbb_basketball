@@ -1,0 +1,61 @@
+{
+ "operationName": "competitionStatsByTeam",
+ "variables": {
+  "projectKey": "dbbBY",
+  "competitionFid": "53840",
+  "teamFid": "446829"
+ },
+ "query": "query competitionStatsByTeam($projectKey: String!, $competitionFid: String!, $teamFid: String!) {\n  competitionStatsByTeam(\n    projectKey: $projectKey\n    competitionFid: $competitionFid\n    teamFid: $teamFid\n  ) {\n    projectKey\n    competitionFid\n    teamFid\n    games\n    wins\n    winsPercentage\n    losses\n    lossesPercentage\n    points\n    pointsConceded\n    assists\n    fouls\n    plusMinus\n    offensiveRebounds\n    defensiveRebounds\n    steals\n    turnovers\n    blocks\n    inArcThrowsMade\n    inArcThrowsFailed\n    inArcThrowsAttempted\n    inArcThrowsPercentage\n    outArcThrowsMade\n    outArcThrowsFailed\n    outArcThrowsAttempted\n    outArcThrowsPercentage\n    freeThrowsMade\n    freeThrowsFailed\n    freeThrowsAttempted\n    freeThrowsPercentage\n    offensiveEfficiency\n    defensiveEfficiency\n    pointsAVG\n    pointsConcededAVG\n    foulsAVG\n    plusMinusAVG\n    offensiveReboundsAVG\n    defensiveReboundsAVG\n    outArcThrowsAVG\n    outArcThrowsMade\n    inArcThrowsAVG\n    inArcThrowsMade\n    stealsAVG\n    turnoversAVG\n    blocksAVG\n    assistsAVG\n    __typename\n  }\n}",
+ "response": {
+  "data": {
+   "competitionStatsByTeam": {
+    "projectKey": "dbbBY",
+    "competitionFid": "53840",
+    "teamFid": "446829",
+    "games": 7,
+    "wins": 5,
+    "winsPercentage": 83.33333333333334,
+    "losses": 1,
+    "lossesPercentage": 16.666666666666664,
+    "points": 478,
+    "pointsConceded": 407,
+    "assists": 0,
+    "fouls": 101,
+    "plusMinus": 71,
+    "offensiveRebounds": 0,
+    "defensiveRebounds": 0,
+    "steals": 0,
+    "turnovers": 0,
+    "blocks": 0,
+    "inArcThrowsMade": 194,
+    "inArcThrowsFailed": 0,
+    "inArcThrowsAttempted": 194,
+    "inArcThrowsPercentage": 100,
+    "outArcThrowsMade": 21,
+    "outArcThrowsFailed": 0,
+    "outArcThrowsAttempted": 21,
+    "outArcThrowsPercentage": 100,
+    "freeThrowsMade": 27,
+    "freeThrowsFailed": 51,
+    "freeThrowsAttempted": 78,
+    "freeThrowsPercentage": 34.61538461538461,
+    "offensiveEfficiency": 0,
+    "defensiveEfficiency": 0,
+    "pointsAVG": 68.28571428571429,
+    "pointsConcededAVG": 58.142857142857146,
+    "foulsAVG": 14.428571428571429,
+    "plusMinusAVG": 10.142857142857142,
+    "offensiveReboundsAVG": 0,
+    "defensiveReboundsAVG": 0,
+    "outArcThrowsAVG": 3,
+    "inArcThrowsAVG": 27.714285714285715,
+    "stealsAVG": 0,
+    "turnoversAVG": 0,
+    "blocksAVG": 0,
+    "assistsAVG": 0,
+    "__typename": "BoxscoreCompetitionTeamStats"
+   }
+  }
+ },
+ "recorded": "2026-12-13T13:56+01:00"
+}

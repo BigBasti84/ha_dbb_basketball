@@ -1,28 +1,102 @@
-"""DBB Basketball: results, matchdays and standings from basketball-bund.net."""
+"""DBB Basketball: results, matchdays and standings from basketball-bund.net.
+
+Two kinds of config entries share the domain: one per team, and at most one
+"DBB.Scores-Konto" (account for the DBB.Scores app backend, NBN23) that the
+team entries use for scoresheet statistics and the live game.
+"""
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import PLATFORMS
-from .coordinator import DbbCoordinator, DbbStatsCoordinator
+from .const import (
+    CONF_API_KEY,
+    CONF_DEVICE_ID,
+    CONF_ENTRY_TYPE,
+    CONF_REFRESH_TOKEN,
+    DATA_ACCOUNT,
+    DOMAIN,
+    ENTRY_TYPE_ACCOUNT,
+    PLATFORMS,
+)
+from .coordinator import DbbCoordinator, DbbLiveCoordinator, DbbStatsCoordinator
+from .nbn23 import Nbn23Account, Nbn23AuthError, Nbn23Error
 
-type DbbConfigEntry = ConfigEntry[DbbCoordinator]
+type DbbConfigEntry = ConfigEntry[Any]
+
+
+def is_account_entry(entry: ConfigEntry) -> bool:
+    return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DbbConfigEntry) -> bool:
+    if is_account_entry(entry):
+        return await _async_setup_account(hass, entry)
     coordinator = DbbCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
-    if (coordinator.data or {}).get("hat_statistik"):
-        stats = DbbStatsCoordinator(hass, entry, coordinator)
-        await stats.async_refresh()  # never fails; errors keep empty statistics
-        stats.async_start()
-        coordinator.stats = stats
+    # Statistics: DBB.Scores when an account exists, else DBB box scores
+    # (only leagues with statistics). Never fails; errors keep the last values.
+    stats = DbbStatsCoordinator(hass, entry, coordinator)
+    await stats.async_refresh()
+    stats.async_start()
+    coordinator.stats = stats
+    live = DbbLiveCoordinator(hass, entry, coordinator)
+    await live.async_refresh()
+    coordinator.live = live
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: DbbConfigEntry) -> bool:
+    if is_account_entry(entry):
+        if hass.data.get(DATA_ACCOUNT) is entry.runtime_data:
+            hass.data.pop(DATA_ACCOUNT, None)
+        _refresh_teams(hass)
+        return True
+    coordinator: DbbCoordinator = entry.runtime_data
+    if coordinator.live is not None:
+        coordinator.live.async_shutdown_timers()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def _async_setup_account(hass: HomeAssistant, entry: DbbConfigEntry) -> bool:
+    def save_refresh_token(token: str) -> None:
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_REFRESH_TOKEN: token})
+
+    account = Nbn23Account(
+        async_get_clientsession(hass),
+        entry.data[CONF_API_KEY],
+        entry.data[CONF_REFRESH_TOKEN],
+        entry.data[CONF_DEVICE_ID],
+        save_refresh_token,
+    )
+    try:
+        await account.async_validate()
+    except Nbn23AuthError as err:
+        raise ConfigEntryAuthFailed(str(err)) from err
+    except Nbn23Error as err:
+        raise ConfigEntryNotReady(str(err)) from err
+    account.entry_id = entry.entry_id
+    entry.runtime_data = account
+    hass.data[DATA_ACCOUNT] = account
+    _refresh_teams(hass)
+    return True
+
+
+def _refresh_teams(hass: HomeAssistant) -> None:
+    """Statistics and live game of all team entries follow the account at once."""
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if is_account_entry(entry) or entry.state is not ConfigEntryState.LOADED:
+            continue
+        coordinator: DbbCoordinator = entry.runtime_data
+        for target in (coordinator.stats, coordinator.live):
+            if target is not None:
+                entry.async_create_background_task(
+                    hass, target.async_request_refresh(), f"{DOMAIN} account changed"
+                )

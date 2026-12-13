@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0] - 2026-12-13 – DBB.Scores scoresheet statistics and live game
+
+### Added
+
+- Optional **DBB.Scores account** (new config entry type, single instance): Add Integration -> DBB Basketball -> "DBB.Scores-Konto" with "Anmelden" (API key, e-mail, password; only the refresh token is stored) and "Passwort per E-Mail festlegen" (password-reset mail). Reauth flow plus a notification "DBB.Scores-Anmeldung abgelaufen" when the sign-in is rejected. Unofficial use of the DBB.Scores (NBN23) backend, free account only: no premium endpoints, `x-user-premium: false`, no photos.
+- Scoresheet player statistics from DBB.Scores as the primary source (`getTeam`, `BoxscoresByTeam`, `GetPlayerInfo`, `MatchBoxscore` of the latest CLOSED game), also for leagues without DBB statistics (U10). Anonymous players stay one combined "Anonyme Spieler" row. Refreshed daily, after a new/changed team result and 15 min after each game of the team is CLOSED.
+- Live game per team: `sensor.<entry>_live_spiel` and `binary_sensor.<entry>_spiel_laeuft`. Polling only from kickoff - 15 min until the game is CLOSED (max kickoff + 3 h): match status every 60 s, match box score every 3 min and on a period change. Each new raw status is logged once at INFO.
+- Option `nbn23_player_fid` (DBB.Scores player ID) per team entry.
+
+### Changed
+
+- `quelle` of the statistics is now "DBB.Scores (Spielbericht)" or, for the DBB fallback (no account, sign-in expired, DBB.Scores errors), "DBB (offiziell)" (was "basketball-bund.net Boxscores"). Without an account everything else works as in 0.3.0.
+- The config flow starts with a menu: "Mannschaft hinzufügen" | "DBB.Scores-Konto".
+
+### Dashboard notes
+
+- New entities (every team entry): `sensor.slama_jama_u12_live_spiel`, `binary_sensor.slama_jama_u12_spiel_laeuft`, `sensor.slama_jama_u10_live_spiel`, `binary_sensor.slama_jama_u10_spiel_laeuft`. `live_spiel` state: `kein_spiel` | `vor_spiel` | `laeuft` | `beendet` (enum); attributes `gegner`, `heimspiel`, `spielstand` (own score first), `heim`, `gast`, `punkte_heim`, `punkte_gast`, `viertel`, `periodenzahl` (8 for U12/U10), `zeit`, `viertel_ergebnisse` (list of `{viertel, heim, gast}`), `spieler_punkte`, `spieler_fouls` (always null for now: the app's box score query has no fouls), `status_roh`, `anpfiff`, `spiel_id`, `fehler`, `aktualisiert`. `spiel_laeuft` is on while `live_spiel` is `laeuft` (attributes `spielstand`, `viertel`, `fehler`). Without an account: `kein_spiel` / off with `fehler` "Kein DBB.Scores-Konto eingerichtet".
+- New for U10 **only once a DBB.Scores account exists and `nbn23_player_fid` is set**: `sensor.slama_jama_u10_spielerstatistik` and `sensor.slama_jama_u10_spieler_schnitt` (same attributes as U12).
+- `sensor.slama_jama_u12_spielerstatistik` / `sensor.slama_jama_u10_spielerstatistik`: changed values of `quelle` ("DBB.Scores (Spielbericht)" | "DBB (offiziell)"). With DBB.Scores: `spieler` rows have `person_id` null and `player_id` = DBB.Scores fid; `nummer` only from the latest game's box score (else null); `ausstehend` 0, `ausstehend_spiele` []; state = number of CLOSED games of the team (forfeits included).
+- `sensor.slama_jama_u12_spieler_schnitt` / `sensor.slama_jama_u10_spieler_schnitt`: new attribute `quelle` (same values). With DBB.Scores the values are scoresheet values (U12 Paul 13.0 on 2026-12-13 instead of the official 10.0; U10 26.3); `statistik_ausstehend` []; `dbb_*` and `liga_rang` still from the DBB page (U12 only).
+
 ## [0.3.0] - 2026-12-13 – Pending box scores, own statistics schedule
 
 ### Fixed

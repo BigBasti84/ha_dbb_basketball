@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -22,7 +22,8 @@ from homeassistant.util import slugify
 
 from . import DbbConfigEntry
 from .const import ATTRIBUTION, DOMAIN
-from .coordinator import DbbCoordinator, DbbStatsCoordinator
+from .coordinator import DbbCoordinator, DbbLiveCoordinator, DbbStatsCoordinator
+from .nbn23_logic import LIVE_STATES, SOURCE_NBN23
 
 
 def _standing_attrs(d: dict[str, Any]) -> dict[str, Any]:
@@ -93,6 +94,7 @@ _PLAYER_KEYS = (
     "dbb_spiele",
     "dbb_schnitt",
     "dbb_stand",
+    "quelle",
 )
 
 
@@ -103,7 +105,7 @@ def _player_info(d: dict[str, Any]) -> dict[str, Any]:
 def _player_attrs(d: dict[str, Any]) -> dict[str, Any]:
     info = _player_info(d)
     if "hinweis" in info:
-        return {"person_id": info.get("person_id"), "hinweis": info["hinweis"]}
+        return {"person_id": info.get("person_id"), "hinweis": info["hinweis"], "quelle": info.get("quelle")}
     return {key: info.get(key) for key in _PLAYER_KEYS}
 
 
@@ -174,43 +176,113 @@ PLAYER_SENSOR = DbbSensorDescription(
 )
 
 
+_LIVE_KEYS = (
+    "gegner",
+    "heimspiel",
+    "spielstand",
+    "heim",
+    "gast",
+    "punkte_heim",
+    "punkte_gast",
+    "viertel",
+    "periodenzahl",
+    "zeit",
+    "viertel_ergebnisse",
+    "spieler_punkte",
+    "spieler_fouls",
+    "status_roh",
+    "anpfiff",
+    "spiel_id",
+    "fehler",
+    "aktualisiert",
+)
+
+
+def _live_attrs(d: dict[str, Any]) -> dict[str, Any]:
+    return {key: d.get(key) for key in _LIVE_KEYS}
+
+
+# Live game from DBB.Scores (every team entry; "kein_spiel" without account).
+LIVE_SENSOR = DbbSensorDescription(
+    key="live_spiel",
+    translation_key="live_spiel",
+    icon="mdi:basketball",
+    device_class=SensorDeviceClass.ENUM,
+    options=LIVE_STATES,
+    value_fn=lambda d: d.get("state") or LIVE_STATES[0],
+    attrs_fn=_live_attrs,
+    unrecorded=frozenset({"viertel_ergebnisse"}),
+)
+
+
+def _has_nbn23_stats(stats: DbbStatsCoordinator | None) -> bool:
+    data = (stats.data if stats is not None else None) or {}
+    return ((data.get("statistik") or {}).get("quelle")) == SOURCE_NBN23
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: DbbConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    coordinator = entry.runtime_data
-    descriptions = list(SENSORS)
+    coordinator: DbbCoordinator = entry.runtime_data
     stats = coordinator.stats
-    stats_descriptions = []
-    if stats is not None:
-        stats_descriptions.append(STATS_SENSOR)
-        if coordinator.player_person_id is not None:
-            stats_descriptions.append(PLAYER_SENSOR)
-    descriptions += stats_descriptions
-    # Remove statistics entities that no longer apply (player option cleared,
-    # league without statistics), so they do not stay behind as unavailable.
+    has_dbb_stats = bool((coordinator.data or {}).get("hat_statistik"))
+    # Statistics sensors: leagues with DBB statistics, or DBB.Scores data
+    # (e.g. U10, whose league has no DBB statistics).
+    stats_descriptions: list[DbbSensorDescription] = [STATS_SENSOR]
+    if stats is not None and stats.has_player:
+        stats_descriptions.append(PLAYER_SENSOR)
+    wanted_now = stats is not None and (has_dbb_stats or _has_nbn23_stats(stats))
+    # Wait for DBB.Scores data instead of removing the entities when a
+    # DBB.Scores player is configured (the account entry may load later).
+    deferred = stats is not None and not wanted_now and coordinator.nbn23_player_fid is not None
+
     registry = er.async_get(hass)
-    keys = {d.key for d in descriptions}
+    keep = {d.key for d in stats_descriptions} if (wanted_now or deferred) else set()
     for extra in (STATS_SENSOR, PLAYER_SENSOR):
-        if extra.key in keys:
+        if extra.key in keep:
             continue
         entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{coordinator.team_id}_{extra.key}")
         if entity_id:
             registry.async_remove(entity_id)
+
     entities: list[DbbSensor] = [DbbSensor(coordinator, d) for d in SENSORS]
-    if stats is not None:
+    if coordinator.live is not None:
+        entities.append(DbbSensor(coordinator.live, LIVE_SENSOR, coordinator))
+    if wanted_now and stats is not None:
         # Statistics sensors follow their own coordinator (own refresh schedule).
         entities += [DbbSensor(stats, d, coordinator) for d in stats_descriptions]
     async_add_entities(entities)
 
+    if deferred and stats is not None:
 
-class DbbSensor(CoordinatorEntity[DbbCoordinator | DbbStatsCoordinator], SensorEntity):
+        listening: list[Callable[[], None]] = []
+
+        @callback
+        def _stop() -> None:
+            while listening:
+                listening.pop()()
+
+        @callback
+        def _add_when_available() -> None:
+            if not listening or not _has_nbn23_stats(stats):
+                return
+            _stop()
+            async_add_entities([DbbSensor(stats, d, coordinator) for d in stats_descriptions])
+
+        listening.append(stats.async_add_listener(_add_when_available))
+        entry.async_on_unload(_stop)
+
+
+class DbbSensor(
+    CoordinatorEntity[DbbCoordinator | DbbStatsCoordinator | DbbLiveCoordinator], SensorEntity
+):
     _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     entity_description: DbbSensorDescription
 
     def __init__(
         self,
-        coordinator: DbbCoordinator | DbbStatsCoordinator,
+        coordinator: DbbCoordinator | DbbStatsCoordinator | DbbLiveCoordinator,
         description: DbbSensorDescription,
         main: DbbCoordinator | None = None,
     ) -> None:

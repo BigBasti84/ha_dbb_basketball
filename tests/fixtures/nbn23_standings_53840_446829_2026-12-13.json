@@ -1,0 +1,150 @@
+{
+ "operationName": "StandingsByTeam",
+ "variables": {
+  "projectKey": "dbbBY",
+  "competitionFid": "53840",
+  "teamFid": "446829"
+ },
+ "query": "query StandingsByTeam($projectKey: String!, $competitionFid: String!, $teamFid: String!) {\n  standingsByTeam(\n    projectKey: $projectKey\n    competitionFid: $competitionFid\n    teamFid: $teamFid\n  ) {\n    group {\n      id\n      name\n      order\n      type\n      competitionFid\n      projectKey\n      __typename\n    }\n    standings {\n      fid\n      logo\n      name\n      position\n      stats {\n        playedMatches\n        pointsPerGame\n        wonMatches\n        lostMatches\n        opponentsPointsPerGame\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}",
+ "response": {
+  "data": {
+   "standingsByTeam": [
+    {
+     "group": {
+      "id": "53840",
+      "name": "West - Kreisklasse U12m-A (WE-KK12M-A) 2026/27",
+      "order": 1,
+      "type": "LEAGUE",
+      "competitionFid": "53840",
+      "projectKey": "dbbBY",
+      "__typename": "Group"
+     },
+     "standings": [
+      {
+       "fid": "446833",
+       "logo": "https://www.basketball-bund.net/media/team/313163/logo",
+       "name": "TSV Olching",
+       "position": "1",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 104.28571,
+        "wonMatches": 7,
+        "lostMatches": 0,
+        "opponentsPointsPerGame": 42.42857,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      },
+      {
+       "fid": "461207",
+       "logo": null,
+       "name": "SC Vierkirchen",
+       "position": "2",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 59.142857,
+        "wonMatches": 4,
+        "lostMatches": 3,
+        "opponentsPointsPerGame": 59.714287,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      },
+      {
+       "fid": "446829",
+       "logo": "https://www.basketball-bund.net/media/team/313156/logo",
+       "name": "Slama Jama Gröbenzell 2",
+       "position": "3",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 55.714287,
+        "wonMatches": 4,
+        "lostMatches": 2,
+        "opponentsPointsPerGame": 46.57143,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      },
+      {
+       "fid": "460207",
+       "logo": "https://www.basketball-bund.net/media/team/322902/logo",
+       "name": "TuS Fürstenfeldbruck 3",
+       "position": "4",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 58.142857,
+        "wonMatches": 4,
+        "lostMatches": 3,
+        "opponentsPointsPerGame": 52.285713,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      },
+      {
+       "fid": "460200",
+       "logo": "https://www.basketball-bund.net/media/team/322880/logo",
+       "name": "SV Mammendorf 3",
+       "position": "5",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 28.428572,
+        "wonMatches": 4,
+        "lostMatches": 3,
+        "opponentsPointsPerGame": 42.42857,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      },
+      {
+       "fid": "460210",
+       "logo": "https://www.basketball-bund.net/media/team/313151/logo",
+       "name": "TSV 1865 Dachau 2",
+       "position": "6",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 58.42857,
+        "wonMatches": 2,
+        "lostMatches": 4,
+        "opponentsPointsPerGame": 59,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      },
+      {
+       "fid": "460211",
+       "logo": "https://www.basketball-bund.net/media/team/319472/logo",
+       "name": "SV Germering 2",
+       "position": "7",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 50.57143,
+        "wonMatches": 2,
+        "lostMatches": 5,
+        "opponentsPointsPerGame": 80.85714,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      },
+      {
+       "fid": "460209",
+       "logo": "https://www.basketball-bund.net/media/team/322904/logo",
+       "name": "ESV München 2",
+       "position": "8",
+       "stats": {
+        "playedMatches": 7,
+        "pointsPerGame": 24.857143,
+        "wonMatches": 0,
+        "lostMatches": 7,
+        "opponentsPointsPerGame": 56.285713,
+        "__typename": "StandingStats"
+       },
+       "__typename": "Standing"
+      }
+     ],
+     "__typename": "GroupStanding"
+    }
+   ]
+  }
+ },
+ "recorded": "2026-12-13T13:56+01:00"
+}

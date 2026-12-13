@@ -2,8 +2,9 @@
 
 Home Assistant custom integration for German youth and amateur basketball leagues: results of
 all teams per matchday, the next game and the league table, from the public REST data of
-[basketball-bund.net](https://www.basketball-bund.net) (Deutscher Basketball Bund). No login, no
-live scoring.
+[basketball-bund.net](https://www.basketball-bund.net) (Deutscher Basketball Bund). No login needed.
+Optionally, with a free account of the DBB.Scores app, scoresheet player statistics and the live
+game (see "DBB.Scores account").
 
 Where the DBB publishes no table (e.g. U10), the integration computes one from the results with
 the DBB rules (win 2, draw 1, loss 0, forfeit loss -1; equal points by basket difference, then
@@ -32,6 +33,8 @@ Entity IDs are `sensor.<slug of the entry title>_<key>`, e.g. `sensor.slama_jama
 | `naechstes_spiel` | kickoff (timestamp) | `gegner`, `heimspiel`, `spieltag`, `datum`, `uhrzeit` |
 | `spieltag` | current matchday number | `spiele`, `spielfrei`, `vorheriger_spieltag` / `vorherige_spiele`, `naechster_spieltag` / `naechste_spiele` |
 | `spielerstatistik` (Player statistics) | number of games with a box score | `spieler` (list sorted by points: `platz`, `name`, `nummer`, `person_id`, `spiele`, `punkte`, `schnitt`, `dreier`, `freiwuerfe` "made/attempted", `fouls`, `ist_spieler`; one row "Anonyme Spieler" last), `stand` (newest counted game), `quelle`, `ausstehend` (number of pending games), `ausstehend_spiele` (list of `datum`, `gegner`, `ergebnis`) |
+| `live_spiel` (Live game) | `kein_spiel` / `vor_spiel` / `laeuft` / `beendet` | `gegner`, `heimspiel`, `spielstand` (own score first), `heim`, `gast`, `punkte_heim`, `punkte_gast`, `viertel`, `periodenzahl`, `zeit`, `viertel_ergebnisse`, `spieler_punkte`, `spieler_fouls`, `status_roh`, `anpfiff`, `spiel_id`, `fehler`, `aktualisiert` |
+| `binary_sensor.<slug>_spiel_laeuft` (Game running) | on while `live_spiel` is `laeuft` | `spielstand`, `viertel`, `fehler` |
 | `spieler_schnitt` (Points per game) | points per game of the configured player (Pkt./Spiel) | `name`, `person_id`, `player_id`, `nummer`, `punkte`, `spiele`, `dreier`, `freiwuerfe`, `fouls`, `team_rang`, `liga_rang`, `liga_anzahl_spieler`, `letztes_spiel_punkte`, `letztes_spiel_datum` (latest game with counted statistics), `letztes_spiel_status` (erfasst / ausstehend / nicht gespielt), `statistik_ausstehend`, `dbb_punkte`, `dbb_spiele`, `dbb_schnitt`, `dbb_stand` (the DBB scorers page's values as a cross-check); `hinweis` "Spieler nicht gefunden" if the player is in no box score |
 
 ### Player statistics
@@ -69,10 +72,46 @@ The league is resolved from the team ID on every refresh, so a new season needs 
 reconfiguration. Polling: hourly while a game of the league started in the last 48 h has no
 result, every 2 h on weekends, otherwise every 6 h.
 
+## DBB.Scores account (optional)
+
+**Unofficial:** this uses the backend of the DBB.Scores app (NBN23), which has no public API. It
+needs your own DBB.Scores account and uses only what a **free account** gets: no Gold/premium
+features, no purchases, no unlocking of paid content. Player photos are never used; players
+without a name in DBB.Scores are only shown in the combined "Anonyme Spieler" row.
+
+Add it via Settings -> Devices & Services -> Add Integration -> DBB Basketball ->
+**DBB.Scores-Konto** (one account for all teams):
+
+- **Anmelden** (Sign in): API key (Firebase Web API key of the DBB.Scores app), e-mail and password.
+  Only a refresh token is stored, not the password.
+- **Passwort per E-Mail festlegen** (Set password by e-mail): the app creates accounts with a
+  generated password. This sends a password-reset mail; set a password with its link, then sign in.
+
+If the sign-in expires, a re-authentication appears under Devices & Services and a notification
+"DBB.Scores-Anmeldung abgelaufen"; until then the DBB data is used.
+
+Per team, set the **DBB.Scores player ID** (Configure, `nbn23_player_fid`: the player fid in
+DBB.Scores = the DBB `playerId` of this season) for the player's scoresheet values and live points.
+
+With an account:
+
+- **Statistics** (`spielerstatistik`, `spieler_schnitt`) come from the scoresheets in DBB.Scores
+  (also for leagues without DBB statistics, e.g. U10), `quelle` "DBB.Scores (Spielbericht)". These
+  values differ from the official DBB values on purpose (e.g. a game decided as a forfeit keeps
+  its played statistics); `dbb_*` and `liga_rang` still come from the DBB page. Refreshed daily,
+  after a new or changed result and 15 min after each game of the team ends.
+- **Live game**: from 15 min before kickoff until the game is over (at most 3 h after kickoff)
+  the match status is read every 60 s and the box score every 3 min; no live requests outside
+  this window. A free account may get data only after each period; the last values are kept.
+
+Without an account, or when DBB.Scores fails, the statistics come from the DBB box scores as
+described above (`quelle` "DBB (offiziell)") and `live_spiel` is `kein_spiel` with `fehler`.
+
 ## Repository structure
 
 - `custom_components/dbb_basketball/logic.py` – pure logic (parsing, table, matchdays, polling interval, player statistics, scorers page), unit tested
-- `custom_components/dbb_basketball/api.py` – REST client
-- `custom_components/dbb_basketball/coordinator.py`, `sensor.py`, `config_flow.py` – HA glue
+- `custom_components/dbb_basketball/nbn23_logic.py` – pure logic for the DBB.Scores data (statistics, live state, live window), unit tested
+- `custom_components/dbb_basketball/api.py` – REST client; `nbn23.py` – DBB.Scores client (sign-in, GraphQL), `nbn23_queries.py` – the app's GraphQL documents
+- `custom_components/dbb_basketball/coordinator.py`, `sensor.py`, `binary_sensor.py`, `config_flow.py` – HA glue
 - `tests/` – pytest unit tests on recorded API data (`python -m pytest tests`, only pytest needed)
 - `tests_ha/` – setup and config flow in a real HA core (`pip install pytest-homeassistant-custom-component`, then `python -m pytest tests_ha -o asyncio_mode=auto`); not run in CI

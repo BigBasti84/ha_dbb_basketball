@@ -2,6 +2,13 @@
   "config": {
     "step": {
       "user": {
+        "title": "DBB Basketball",
+        "menu_options": {
+          "team": "Mannschaft hinzufügen",
+          "account": "DBB.Scores-Konto"
+        }
+      },
+      "team": {
         "title": "DBB-Mannschaft",
         "description": "Gib die feste DBB-Team-ID ein. Du findest sie im Team-Link auf basketball-bund.net oder in den REST-Daten (teamPermanentId). Ein Eintrag pro Mannschaft.",
         "data": {
@@ -12,14 +19,60 @@
           "team_id": "Beispiel: 313156 für Slama Jama Gröbenzell U12 (Team 2).",
           "name": "Gerätename; wird auch für die Entitäts-IDs verwendet. Standard: Teamname und Altersklasse."
         }
+      },
+      "account": {
+        "title": "DBB.Scores-Konto",
+        "description": "Konto der App DBB.Scores (inoffizielle Nutzung des Backends, nur kostenloses Konto). Wird von allen Mannschaften für die Spielbericht-Statistik und das Live-Spiel genutzt. Anmelden oder zuerst per E-Mail ein Passwort festlegen (die App legt Konten mit einem generierten Passwort an).",
+        "menu_options": {
+          "account_login": "Anmelden",
+          "account_reset": "Passwort per E-Mail festlegen"
+        }
+      },
+      "account_login": {
+        "title": "DBB.Scores-Konto",
+        "description": "Mit dem DBB.Scores-Konto anmelden. Gespeichert wird nur ein Refresh-Token, nicht das Passwort. {reset_note}",
+        "data": {
+          "api_key": "API-Schlüssel",
+          "email": "E-Mail",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "api_key": "Firebase-Web-API-Schlüssel der App DBB.Scores.",
+          "email": "E-Mail-Adresse des DBB.Scores-Kontos.",
+          "password": "Wird nicht gespeichert."
+        }
+      },
+      "account_reset": {
+        "title": "Passwort per E-Mail festlegen",
+        "description": "Sendet eine E-Mail zum Zurücksetzen des Passworts. Über den Link ein Passwort festlegen und danach anmelden.",
+        "data": {
+          "api_key": "API-Schlüssel",
+          "email": "E-Mail"
+        },
+        "data_description": {
+          "api_key": "Firebase-Web-API-Schlüssel der App DBB.Scores.",
+          "email": "E-Mail-Adresse des DBB.Scores-Kontos."
+        }
+      },
+      "reauth_confirm": {
+        "title": "DBB.Scores-Anmeldung abgelaufen",
+        "description": "Passwort von {email} erneut eingeben oder das Häkchen setzen, um eine E-Mail zum Zurücksetzen zu bekommen. {reset_note}",
+        "data": {
+          "password": "Passwort",
+          "send_reset": "Stattdessen E-Mail zum Zurücksetzen senden"
+        }
       }
     },
     "error": {
       "cannot_connect": "basketball-bund.net ist nicht erreichbar.",
-      "team_not_found": "Für diese ID wurde keine Mannschaft mit Spielen in einer Liga gefunden."
+      "team_not_found": "Für diese ID wurde keine Mannschaft mit Spielen in einer Liga gefunden.",
+      "invalid_auth": "Anmeldung fehlgeschlagen (API-Schlüssel, E-Mail oder Passwort falsch).",
+      "cannot_connect_nbn23": "Der DBB.Scores-Anmeldedienst ist nicht erreichbar.",
+      "reset_failed": "Die E-Mail zum Zurücksetzen konnte nicht gesendet werden (API-Schlüssel oder E-Mail falsch)."
     },
     "abort": {
-      "already_configured": "Diese Mannschaft ist bereits eingerichtet."
+      "already_configured": "Bereits eingerichtet (ein Eintrag pro Mannschaft, ein DBB.Scores-Konto).",
+      "reauth_successful": "Erneut angemeldet."
     }
   },
   "entity": {
@@ -41,6 +94,20 @@
       },
       "spieler_schnitt": {
         "name": "Punkte pro Spiel"
+      },
+      "live_spiel": {
+        "name": "Live-Spiel",
+        "state": {
+          "kein_spiel": "Kein Spiel",
+          "vor_spiel": "Vor dem Spiel",
+          "laeuft": "Läuft",
+          "beendet": "Beendet"
+        }
+      }
+    },
+    "binary_sensor": {
+      "spiel_laeuft": {
+        "name": "Spiel läuft"
       }
     }
   },
@@ -48,12 +115,14 @@
     "step": {
       "init": {
         "title": "Spieler",
-        "description": "Optional: die DBB-Personen-ID eines Spielers dieses Teams (player.person.id im Boxscore; sie bleibt über Saisons gleich). Legt den Sensor „Punkte pro Spiel“ für diesen Spieler an. Leer lassen, um ihn zu entfernen. Nur für Ligen mit Spielerstatistik.",
+        "description": "Optional: der Spieler für „Punkte pro Spiel“. DBB-Personen-ID: player.person.id im Boxscore (DBB-Fallback; bleibt über Saisons gleich). DBB.Scores-Spieler-ID: die Spieler-fid in der App DBB.Scores (= DBB-playerId dieser Saison), für die Spielbericht-Statistik und die Live-Punkte, wenn ein DBB.Scores-Konto eingerichtet ist. Beide leer lassen, um den Sensor zu entfernen.",
         "data": {
-          "player_person_id": "Personen-ID des Spielers"
+          "player_person_id": "Personen-ID des Spielers",
+          "nbn23_player_fid": "DBB.Scores-Spieler-ID"
         },
         "data_description": {
-          "player_person_id": "Beispiel: 1090674. Speichern lädt den Eintrag neu."
+          "player_person_id": "Beispiel: 1090674. Speichern lädt den Eintrag neu.",
+          "nbn23_player_fid": "Beispiel: 4529452. Speichern lädt den Eintrag neu."
         }
       }
     }

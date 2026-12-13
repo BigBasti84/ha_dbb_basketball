@@ -460,7 +460,7 @@ def build_state(
 # row "Anonyme Spieler".
 
 ANONYMOUS_NAME = "Anonyme Spieler"
-STATS_SOURCE = "basketball-bund.net Boxscores"
+STATS_SOURCE = "DBB (offiziell)"  # fallback source; DBB.Scores: nbn23_logic.SOURCE_NBN23
 PLAYER_NOT_FOUND = "Spieler nicht gefunden"
 
 

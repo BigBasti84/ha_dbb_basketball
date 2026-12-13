@@ -1,0 +1,341 @@
+{
+ "operationName": "getTeam",
+ "variables": {
+  "projectKey": "dbbBY",
+  "competitionFid": "53867",
+  "fid": "459975"
+ },
+ "query": "query getTeam($projectKey: String!, $competitionFid: String!, $fid: String) {\n  team(projectKey: $projectKey, competitionFid: $competitionFid, fid: $fid) {\n    fid\n    projectKey\n    cmKey\n    competitionFid\n    name\n    clubId\n    logo\n    competition {\n      freeContent\n      statsType\n      name\n      __typename\n    }\n    stats {\n      wins\n      loses\n      pointsPerGame\n      opponentsPointsPerGame\n      __typename\n    }\n    players {\n      fid\n      name\n      lastName\n      photo\n      stats {\n        games\n        pointsPerGame\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}",
+ "response": {
+  "data": {
+   "team": [
+    {
+     "fid": "459975",
+     "projectKey": "dbbBY",
+     "cmKey": "dbb",
+     "competitionFid": "53867",
+     "name": "Slama Jama Gröbenzell",
+     "clubId": null,
+     "logo": "https://www.basketball-bund.net/media/team/165476/logo",
+     "competition": {
+      "freeContent": false,
+      "statsType": "SIMPLE",
+      "name": "West - Kreisliga U10m-A (WE-KL10M-A) 2026/27",
+      "__typename": "Competition"
+     },
+     "stats": {
+      "wins": 3,
+      "loses": 2,
+      "pointsPerGame": 68.2,
+      "opponentsPointsPerGame": 41.2,
+      "__typename": "CompetitionTeamStats"
+     },
+     "players": [
+      {
+       "fid": "4524762",
+       "name": "Asaf",
+       "lastName": "Ergut",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4479905",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 3,
+        "pointsPerGame": 6.666666666666667,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4473934",
+       "name": "Jonas Benjamin",
+       "lastName": "Riecker",
+       "photo": null,
+       "stats": {
+        "games": 5,
+        "pointsPerGame": 2.8,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334546",
+       "name": "Joshua",
+       "lastName": "Bihler",
+       "photo": null,
+       "stats": {
+        "games": 4,
+        "pointsPerGame": 17.75,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334545",
+       "name": "James",
+       "lastName": "Barth",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334541",
+       "name": "Paul",
+       "lastName": "Leinmüller",
+       "photo": null,
+       "stats": {
+        "games": 4,
+        "pointsPerGame": 26.25,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334530",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 4,
+        "pointsPerGame": 2.75,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334538",
+       "name": "Severin",
+       "lastName": "Kühl",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334540",
+       "name": "Lorenz",
+       "lastName": "Greß",
+       "photo": null,
+       "stats": {
+        "games": 1,
+        "pointsPerGame": 2,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334534",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 4,
+        "pointsPerGame": 2,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334544",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 4,
+        "pointsPerGame": 6.75,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334549",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334537",
+       "name": "Anton Josef Levi",
+       "lastName": "Geiger-Bittner",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334539",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334532",
+       "name": "Darian",
+       "lastName": "Bartsch",
+       "photo": null,
+       "stats": {
+        "games": 1,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334533",
+       "name": "Oskar",
+       "lastName": "Berger",
+       "photo": null,
+       "stats": {
+        "games": 5,
+        "pointsPerGame": 8.8,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334543",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334547",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 3,
+        "pointsPerGame": 1.6666666666666667,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334550",
+       "name": "",
+       "lastName": "Player",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334542",
+       "name": "Simon",
+       "lastName": "Perlitz",
+       "photo": null,
+       "stats": {
+        "games": 5,
+        "pointsPerGame": 6.8,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4334548",
+       "name": "Almahi",
+       "lastName": "Kugic",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4544703",
+       "name": "Finn",
+       "lastName": "Lehmann",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4544783",
+       "name": "Benjamin",
+       "lastName": "Groß",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4544915",
+       "name": "Luca",
+       "lastName": "Beer",
+       "photo": null,
+       "stats": {
+        "games": 0,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      },
+      {
+       "fid": "4546772",
+       "name": "Maëva",
+       "lastName": "Clemente- Alidina",
+       "photo": null,
+       "stats": {
+        "games": 1,
+        "pointsPerGame": 0,
+        "__typename": "PlayerStats"
+       },
+       "__typename": "Player"
+      }
+     ],
+     "__typename": "Team"
+    }
+   ]
+  }
+ },
+ "recorded": "2026-12-13T13:56+01:00"
+}

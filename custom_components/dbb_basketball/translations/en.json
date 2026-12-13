@@ -2,6 +2,13 @@
   "config": {
     "step": {
       "user": {
+        "title": "DBB Basketball",
+        "menu_options": {
+          "team": "Add team",
+          "account": "DBB.Scores account"
+        }
+      },
+      "team": {
         "title": "DBB team",
         "description": "Enter the permanent DBB team ID. You find it in the team link on basketball-bund.net or in the REST data (teamPermanentId). One entry per team.",
         "data": {
@@ -12,14 +19,60 @@
           "team_id": "Example: 313156 for Slama Jama Gröbenzell U12 (team 2).",
           "name": "Device name; also used for the entity IDs. Default: team name and age group."
         }
+      },
+      "account": {
+        "title": "DBB.Scores account",
+        "description": "Account of the DBB.Scores app (unofficial use of its backend, free account only). Used by all teams for scoresheet player statistics and the live game. Sign in, or first set a password by e-mail (the app creates accounts with a generated password).",
+        "menu_options": {
+          "account_login": "Sign in",
+          "account_reset": "Set password by e-mail"
+        }
+      },
+      "account_login": {
+        "title": "DBB.Scores account",
+        "description": "Sign in with the DBB.Scores account. Only a refresh token is stored, not the password. {reset_note}",
+        "data": {
+          "api_key": "API key",
+          "email": "E-mail",
+          "password": "Password"
+        },
+        "data_description": {
+          "api_key": "Firebase Web API key of the DBB.Scores app.",
+          "email": "E-mail address of the DBB.Scores account.",
+          "password": "Not stored."
+        }
+      },
+      "account_reset": {
+        "title": "Set password by e-mail",
+        "description": "Sends a password-reset mail for the account. Set a password with the link in the mail, then sign in.",
+        "data": {
+          "api_key": "API key",
+          "email": "E-mail"
+        },
+        "data_description": {
+          "api_key": "Firebase Web API key of the DBB.Scores app.",
+          "email": "E-mail address of the DBB.Scores account."
+        }
+      },
+      "reauth_confirm": {
+        "title": "DBB.Scores sign-in expired",
+        "description": "Enter the password of {email} again, or tick the box to get a password-reset mail. {reset_note}",
+        "data": {
+          "password": "Password",
+          "send_reset": "Send password-reset mail instead"
+        }
       }
     },
     "error": {
       "cannot_connect": "basketball-bund.net could not be reached.",
-      "team_not_found": "No team with games in a league was found for this ID."
+      "team_not_found": "No team with games in a league was found for this ID.",
+      "invalid_auth": "Sign-in failed (API key, e-mail or password wrong).",
+      "cannot_connect_nbn23": "The DBB.Scores sign-in service could not be reached.",
+      "reset_failed": "The password-reset mail could not be sent (API key or e-mail wrong)."
     },
     "abort": {
-      "already_configured": "This team is already set up."
+      "already_configured": "Already set up (one entry per team, one DBB.Scores account).",
+      "reauth_successful": "Signed in again."
     }
   },
   "entity": {
@@ -41,6 +94,20 @@
       },
       "spieler_schnitt": {
         "name": "Points per game"
+      },
+      "live_spiel": {
+        "name": "Live game",
+        "state": {
+          "kein_spiel": "No game",
+          "vor_spiel": "Before the game",
+          "laeuft": "Running",
+          "beendet": "Finished"
+        }
+      }
+    },
+    "binary_sensor": {
+      "spiel_laeuft": {
+        "name": "Game running"
       }
     }
   },
@@ -48,12 +115,14 @@
     "step": {
       "init": {
         "title": "Player",
-        "description": "Optional: the DBB person ID of one player of this team (the box score's player.person.id; it stays the same across seasons). Adds the sensor \"Points per game\" for this player. Leave empty to remove it. Only used for leagues with player statistics.",
+        "description": "Optional: the player for \"Points per game\". DBB person ID: the box score's player.person.id (DBB fallback; stays the same across seasons). DBB.Scores player ID: the player fid in the DBB.Scores app (= DBB playerId of this season), used for scoresheet statistics and live points when a DBB.Scores account is set up. Leave both empty to remove the sensor.",
         "data": {
-          "player_person_id": "Player person ID"
+          "player_person_id": "Player person ID",
+          "nbn23_player_fid": "DBB.Scores player ID"
         },
         "data_description": {
-          "player_person_id": "Example: 1090674. Saving reloads the entry."
+          "player_person_id": "Example: 1090674. Saving reloads the entry.",
+          "nbn23_player_fid": "Example: 4529452. Saving reloads the entry."
         }
       }
     }
