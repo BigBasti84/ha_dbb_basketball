@@ -126,11 +126,5 @@
         }
       }
     }
-  },
-  "services": {
-    "nbn23_diagnose": {
-      "name": "DBB.Scores-Diagnose",
-      "description": "Vorübergehend: sendet Testanfragen an das DBB.Scores-Backend über verschiedene HTTP-Sessions und schreibt pro Variante eine Warnung ins Log (Status und Anfang der Antwort, keine Geheimnisse)."
-    }
   }
 }

@@ -126,11 +126,5 @@
         }
       }
     }
-  },
-  "services": {
-    "nbn23_diagnose": {
-      "name": "DBB.Scores diagnostics",
-      "description": "Temporary: sends test requests to the DBB.Scores backend through different HTTP sessions and logs one warning per variant (status and the start of the answer, no secrets)."
-    }
   }
 }

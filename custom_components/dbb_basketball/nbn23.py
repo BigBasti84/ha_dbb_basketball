@@ -16,20 +16,18 @@ import json
 import logging
 import ssl
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import aiohttp
 
 from . import nbn23_queries as q
 from .nbn23_logic import (
-    DIAG_BODY_CHARS,
     backoff_delay,
     body_excerpt,
     create_user_variables,
     device_header_id,
     needs_device_registration,
-    redact_user_agent,
     request_headers,
     sent_headers_check,
     token_expiry,
@@ -64,13 +62,6 @@ async def _on_request_headers_sent(
     global _ua_warned  # noqa: PLW0603
     if not params.url.path.endswith("/graphql"):
         return
-    diag = getattr(ctx, "trace_request_ctx", None)
-    if isinstance(diag, dict) and "sent" in diag:
-        # nbn23_diagnose: keep only the User-Agent (uid redacted) and Accept-Encoding values
-        diag["sent"].setdefault(
-            diag["label"],
-            (redact_user_agent(params.headers.get("User-Agent")), params.headers.get("Accept-Encoding") or "-"),
-        )
     names, ua_ok = sent_headers_check(params.headers)
     _LOGGER.debug(
         "DBB.Scores request headers sent: %s; User-Agent starts with the app's: %s",
@@ -85,10 +76,25 @@ async def _on_request_headers_sent(
         )
 
 
-def _trace_config() -> aiohttp.TraceConfig:
-    trace = aiohttp.TraceConfig()
-    trace.on_request_headers_sent.append(_on_request_headers_sent)
-    return trace
+GRAPHQL_SSL_LABELS = ("cipher list DEFAULT", "cipher list DEFAULT, TLS 1.2 max")
+
+
+def build_graphql_ssl_contexts() -> list[ssl.SSLContext]:
+    """SSL contexts for the NBN23 GraphQL calls, in the order they are tried.
+
+    Blocking (loads the CA certificates): run it in the executor. The NBN23
+    gateway answers the TLS ClientHello of Python's default context on
+    OpenSSL 3 (as in Home Assistant) with an HTML 502; the cipher list
+    ``DEFAULT`` (TLS 1.3 kept) is enough, the second context also caps the
+    connection at TLS 1.2. No ALPN is offered (``h2`` breaks aiohttp).
+    Home Assistant's shared SSL context is never changed.
+    """
+    primary = ssl.create_default_context()
+    primary.set_ciphers("DEFAULT")
+    fallback = ssl.create_default_context()
+    fallback.set_ciphers("DEFAULT")
+    fallback.maximum_version = ssl.TLSVersion.TLSv1_2
+    return [primary, fallback]
 
 
 def create_session(ssl_context: Any = None) -> aiohttp.ClientSession:
@@ -99,8 +105,10 @@ def create_session(ssl_context: Any = None) -> aiohttp.ClientSession:
     headers, so the per-request app headers are exactly what is sent; a trace
     logs the sent header names at DEBUG. Close it with ``Nbn23Account.async_close``.
     """
+    trace = aiohttp.TraceConfig()
+    trace.on_request_headers_sent.append(_on_request_headers_sent)
     connector = aiohttp.TCPConnector(ssl=ssl_context if ssl_context is not None else True)
-    return aiohttp.ClientSession(connector=connector, trace_configs=[_trace_config()])
+    return aiohttp.ClientSession(connector=connector, trace_configs=[trace])
 
 
 class Nbn23Error(Exception):
@@ -183,6 +191,7 @@ class Nbn23Account:
         device_id: str,
         on_refresh_token: Callable[[str], None] | None = None,
         email: str = "",
+        graphql_ssl: Sequence[ssl.SSLContext] | None = None,
     ) -> None:
         self._session = session
         self._api_key = api_key
@@ -197,7 +206,11 @@ class Nbn23Account:
         self._lock = asyncio.Lock()
         self._failures = 0  # consecutive 5xx / network errors
         self._retry_at = 0.0  # monotonic time before which no request is sent
-        self._logged: set[tuple[str, int, str]] = set()  # error kinds already logged
+        self._logged: set[tuple[str, int, str, str]] = set()  # error kinds already logged
+        # GraphQL calls only (Firebase uses the session's context): see build_graphql_ssl_contexts
+        self._graphql_ssl = list(graphql_ssl or [])
+        self._ssl_index = 0  # context in use; kept while it works
+        self._ssl_logged: int | None = None  # context last named in the INFO log
         self.device_registered = False
         self.auth_failed = False
         self.entry_id: str | None = None
@@ -262,17 +275,19 @@ class Nbn23Account:
         Logs the status, content type, the first characters of the body and the
         token freshness, never the token or any part of it.
         """
-        kind = (operation, status, content_type)
+        ssl_label = self.ssl_label
+        kind = (operation, status, content_type, ssl_label)
         if kind in self._logged:
-            _LOGGER.debug("DBB.Scores %s: HTTP %s %s again (%s)", operation, status, content_type, why)
+            _LOGGER.debug("DBB.Scores %s: HTTP %s %s again (%s, SSL %s)", operation, status, content_type, why, ssl_label)
             return
         self._logged.add(kind)
         _LOGGER.warning(
-            "DBB.Scores %s failed: HTTP %s, content-type %s, %s, ID token expires in %s s, body: %s",
+            "DBB.Scores %s failed: HTTP %s, content-type %s, %s, SSL context %s, ID token expires in %s s, body: %s",
             operation,
             status,
             content_type or "-",
             why,
+            ssl_label,
             self.token_seconds_left(),
             body_excerpt(text) or "(empty)",
         )
@@ -284,8 +299,11 @@ class Nbn23Account:
         body = {"operationName": operation, "variables": variables, "query": query}
         try:
             async with asyncio.timeout(TIMEOUT):
+                extra: dict[str, Any] = {}
+                if self._graphql_ssl:
+                    extra["ssl"] = self._graphql_ssl[self._ssl_index]
                 resp = await self._session.post(
-                    GRAPHQL_URL, json=body, headers=self._headers(token, set_device)
+                    GRAPHQL_URL, json=body, headers=self._headers(token, set_device), **extra
                 )
                 text = await resp.text()
         except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError) as err:
@@ -309,6 +327,39 @@ class Nbn23Account:
                 len(text),
                 self.token_seconds_left(),
             )
+        return status, payload
+
+    @property
+    def ssl_label(self) -> str:
+        """Name of the SSL context the GraphQL calls use now (for the log)."""
+        if not self._graphql_ssl:
+            return "session default"
+        return GRAPHQL_SSL_LABELS[min(self._ssl_index, len(GRAPHQL_SSL_LABELS) - 1)]
+
+    async def _send_graphql(
+        self, operation: str, variables: dict[str, Any], query: str, set_device: bool = False
+    ) -> tuple[int, Any]:
+        """``_send`` with the SSL fallback: an HTML 502 → retry once with the next context.
+
+        The context that answers is kept for later calls (named once at INFO);
+        when the next one also gets an HTML 502, the first one is used again.
+        """
+        status, payload = await self._send(operation, variables, query, set_device)
+        if status == 502 and payload is None and self._ssl_index + 1 < len(self._graphql_ssl):
+            previous = self.ssl_label
+            self._ssl_index += 1
+            _LOGGER.debug(
+                "DBB.Scores %s: HTML 502 with SSL context %s, retrying once with %s",
+                operation,
+                previous,
+                self.ssl_label,
+            )
+            status, payload = await self._send(operation, variables, query, set_device)
+            if status == 502 and payload is None:
+                self._ssl_index = 0
+        if status < 400 and self._graphql_ssl and self._ssl_logged != self._ssl_index:
+            self._ssl_logged = self._ssl_index
+            _LOGGER.info("DBB.Scores GraphQL calls use the SSL context: %s", self.ssl_label)
         return status, payload
 
     def _check_backoff(self, operation: str) -> None:
@@ -386,7 +437,7 @@ class Nbn23Account:
         name, lookup_email, verified = await self._profile_info()
         variables = create_user_variables(name, self._email or lookup_email or "", verified)
         try:
-            status, payload = await self._send("CreateUser", variables, q.CREATE_USER, set_device=True)
+            status, payload = await self._send_graphql("CreateUser", variables, q.CREATE_USER, set_device=True)
         except Nbn23AuthError:
             raise
         except Nbn23Error as err:
@@ -418,7 +469,7 @@ class Nbn23Account:
                 return False
 
     async def _async_query(self, operation: str, variables: dict[str, Any], query: str) -> dict[str, Any]:
-        status, payload = await self._send(operation, variables, query)
+        status, payload = await self._send_graphql(operation, variables, query)
         retry = False
         if status in (401, 502):
             # fresh ID token first (401: expired; 502: also the answer to a missing app User-Agent)
@@ -441,86 +492,6 @@ class Nbn23Account:
             message = first.get("message") if isinstance(first, dict) else first
             raise Nbn23GraphQLError(f"{operation}: {message}")
         return payload
-
-    # ------------------------------------------------------------------ diagnostics
-
-    async def async_diagnose(self, competition_fid: str | None, team_fid: str | None) -> list[tuple[str, str]]:
-        """Temporary (``dbb_basketball.nbn23_diagnose``): find which part of the HTTP stack gets the 502.
-
-        Sends the same GraphQL request through the integration's session, a plain
-        ``aiohttp.ClientSession()`` and with Python's default SSL context, and logs
-        one WARNING per variant with only its name, the HTTP status and the first
-        characters of the body. Never logs a token, device id or uid. Does not
-        touch the backoff or the device registration state.
-        """
-        async with self._lock:
-            token = await self._ensure_token()
-            app = self._headers(token)
-            no_token = {k: v for k, v in app.items() if k != "Authorization"}
-            set_device = {**app, "x-set-device-id": "true"}
-            probe = {"query": "{__typename}"}
-            body = None
-            if competition_fid and team_fid:
-                body = {
-                    "operationName": "teamSchedule",
-                    "variables": {"projectKey": PROJECT_KEY, "competitionFid": competition_fid, "teamFid": team_fid},
-                    "query": q.TEAM_SCHEDULE,
-                }
-            default_ssl = await asyncio.get_running_loop().run_in_executor(None, ssl.create_default_context)
-            sent: dict[str, tuple[str, str]] = {}
-            results: list[tuple[str, str]] = []
-            plain = aiohttp.ClientSession(trace_configs=[_trace_config()])
-            try:
-                variants: list[tuple[str, aiohttp.ClientSession, str, dict[str, Any]]] = [
-                    ("A no token, integration session", self._session, "integration session", {"json": probe, "headers": no_token}),
-                    ("B no token, plain ClientSession", plain, "plain session", {"json": probe, "headers": no_token}),
-                    (
-                        "C no token, integration session + Python default SSL",
-                        self._session,
-                        "integration session + Python SSL",
-                        {"json": probe, "headers": no_token, "ssl": default_ssl},
-                    ),
-                ]
-                if body is not None:
-                    variants += [
-                        ("D teamSchedule, integration session", self._session, "integration session", {"json": body, "headers": app}),
-                        ("E teamSchedule, plain ClientSession", plain, "plain session", {"json": body, "headers": app}),
-                        (
-                            "F teamSchedule, plain ClientSession, data=json.dumps",
-                            plain,
-                            "plain session",
-                            {"data": json.dumps(body), "headers": app},
-                        ),
-                        (
-                            "G teamSchedule, plain ClientSession + x-set-device-id",
-                            plain,
-                            "plain session",
-                            {"json": body, "headers": set_device},
-                        ),
-                    ]
-                for name, session, label, kwargs in variants:
-                    try:
-                        async with asyncio.timeout(TIMEOUT):
-                            resp = await session.post(
-                                GRAPHQL_URL, trace_request_ctx={"sent": sent, "label": label}, **kwargs
-                            )
-                            text = await resp.text()
-                        status = str(resp.status)
-                        excerpt = body_excerpt(text, DIAG_BODY_CHARS) or "(empty)"
-                    except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError) as err:
-                        status, excerpt = "error", type(err).__name__
-                    results.append((name, status))
-                    _LOGGER.warning("DBB.Scores diagnose %s: HTTP %s, body: %s", name, status, excerpt)
-                if body is None:
-                    _LOGGER.warning("DBB.Scores diagnose D-G skipped: no loaded team entry with DBB.Scores ids")
-            finally:
-                await plain.close()
-            _LOGGER.warning(
-                "DBB.Scores diagnose sent values: %s",
-                "; ".join(f"{label}: User-Agent {ua!r}, Accept-Encoding {ae!r}" for label, (ua, ae) in sent.items())
-                or "(trace saw no request)",
-            )
-            return results
 
     # ------------------------------------------------------------------ operations
 

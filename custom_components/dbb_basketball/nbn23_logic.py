@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import base64
 import json
-import re
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -137,14 +136,6 @@ def request_headers(
 APP_USER_AGENT_PREFIX = f"{PACKAGE_NAME}/"
 
 
-DIAG_BODY_CHARS = 60  # nbn23_diagnose: body characters logged per variant
-
-
-def redact_user_agent(user_agent: str | None) -> str:
-    """User-Agent for the log with the uid replaced by ``<uid>`` (the uid is a secret)."""
-    return re.sub(r"\(uid=[^)]*\)", "(uid=<uid>)", user_agent or "")
-
-
 def sent_headers_check(headers: Any) -> tuple[list[str], bool]:
     """Names of the headers that went on the wire and whether ``User-Agent`` is the app's.
 
@@ -187,7 +178,7 @@ def create_user_variables(name: str | None, email: str, email_verified: bool | N
 
 
 def needs_device_registration(status: int, payload: Any) -> bool:
-    """Only 403 ``user-concurrency`` (a 502 comes from a missing/foreign User-Agent, not the device)."""
+    """Only 403 ``user-concurrency`` (a 502 comes from the User-Agent or the TLS handshake, not the device)."""
     return status == 403 and isinstance(payload, dict) and payload.get("message") == "user-concurrency"
 
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.4.6] - 2026-12-13 – DBB.Scores: own SSL context for the GraphQL calls (fixes the HTML 502)
+
+### Fixed
+
+- DBB.Scores (NBN23) GraphQL calls from Home Assistant answered HTML 502: the NBN23 gateway rejects the TLS ClientHello of Python's default SSL context on OpenSSL 3 (Python 3.13 + OpenSSL 3.5, as in HA; reproduced by the user on a Mac). The GraphQL calls (incl. `CreateUser`) now use their own SSL context: `ssl.create_default_context()` with `set_ciphers("DEFAULT")` (TLS 1.3 kept, certificate and host name checks unchanged), built once in the executor when the account entry is set up and passed per request. Home Assistant's shared SSL context is never changed; the Firebase sign-in/refresh calls keep it. No ALPN is offered.
+- Fallback: if a GraphQL call still answers HTML 502 with that context, it is retried once with a second context that additionally caps at TLS 1.2; the context that answers is kept for later calls and named once at INFO ("DBB.Scores GraphQL calls use the SSL context: …"). If both answer 502, the first context is used again on the next try (backoff as before); the failure WARNING names the SSL context, so the log shows the status line of both contexts.
+- The device registration (`CreateUser`, `x-set-device-id: true`) is only triggered by 403 `user-concurrency` (unchanged since v0.4.4), never by a 502.
+
+### Removed
+
+- The temporary service `dbb_basketball.nbn23_diagnose` from v0.4.5 and its run 30 s after the account entry is set up (with `services.yaml`, `icons.json` and the service strings).
+
+### Added
+
+- Tests: the GraphQL SSL contexts set the cipher list `DEFAULT` (and TLS 1.2 max for the fallback); HTML 502 with the first context → one retry with the TLS 1.2 context, which is then kept; the first context is kept when it works; 502 with both contexts → one WARNING per context, back to the first context, no `CreateUser`, backoff.
+
+### Dashboard notes
+
+- No entity changes.
+- Removed service `dbb_basketball.nbn23_diagnose` (temporary, was never meant for dashboards; nothing replaces it).
+- Once DBB.Scores answers: `sensor.slama_jama_u12_spieler_schnitt` and `sensor.slama_jama_u12_spielerstatistik` switch to attribute `quelle` "DBB.Scores (Spielbericht)", and `sensor.slama_jama_u10_spieler_schnitt` / `sensor.slama_jama_u10_spielerstatistik` get values (U10 statistics only come from DBB.Scores).
+
 ## [0.4.5] - 2026-12-13 – DBB.Scores: temporary diagnostics service for the 502
 
 ### Added

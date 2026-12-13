@@ -608,60 +608,141 @@ def test_request_through_the_account_session_carries_the_app_user_agent(monkeypa
     assert "tok" not in trace[0] and "uid1" not in trace[0] and "1E0D3836" not in trace[0]
 
 
-def test_redact_user_agent_hides_the_uid():
-    assert nl.redact_user_agent("com.nbn23.germanapp/2.17.0 (uid=abc123)") == "com.nbn23.germanapp/2.17.0 (uid=<uid>)"
-    assert nl.redact_user_agent("com.nbn23.germanapp/2.17.0 (uid=)") == "com.nbn23.germanapp/2.17.0 (uid=<uid>)"
-    assert nl.redact_user_agent(None) == ""
-    assert nl.redact_user_agent("HomeAssistant/2026.12.2 aiohttp/3.13") == "HomeAssistant/2026.12.2 aiohttp/3.13"
+def test_graphql_ssl_contexts_set_the_cipher_list_and_the_tls12_fallback(monkeypatch):
+    """The GraphQL client gets its own contexts: cipher list DEFAULT, then DEFAULT + TLS 1.2 max."""
+    import ssl
+
+    client = _load_nbn23_client()
+    real = client.build_graphql_ssl_contexts()
+    assert len(real) == 2 and all(isinstance(ctx, ssl.SSLContext) for ctx in real)
+    assert real[1].maximum_version == ssl.TLSVersion.TLSv1_2
+    assert all(ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname for ctx in real)
+
+    calls = []
+
+    class FakeContext:
+        maximum_version = None
+
+        def set_ciphers(self, ciphers):
+            calls.append((id(self), ciphers))
+
+    monkeypatch.setattr(client.ssl, "create_default_context", FakeContext)
+    primary, fallback = client.build_graphql_ssl_contexts()
+    assert calls == [(id(primary), "DEFAULT"), (id(fallback), "DEFAULT")]
+    assert primary.maximum_version is None
+    assert fallback.maximum_version == ssl.TLSVersion.TLSv1_2
+
+
+class _FakeResponse:
+    def __init__(self, status, text, content_type):
+        self.status = status
+        self._text = text
+        self.headers = {"Content-Type": content_type}
+
+    async def text(self):
+        return self._text
+
+
+class _FakeSession:
+    """Answers per SSL context: ``answers[ctx]`` = (status, body, content type)."""
+
+    closed = False
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.sent = []  # (operation, ssl context)
+
+    async def post(self, url, json=None, headers=None, ssl=None, **_kwargs):
+        self.sent.append((json["operationName"], ssl))
+        return _FakeResponse(*self.answers[ssl])
+
+
+HTML_502 = (502, "<!doctype html><title>502 Bad Gateway</title>", "text/html")
+OK_SCHEDULE = (200, '{"data": {"teamSchedule": []}}', "application/json")
+
+
+def _account_with(client, session):
+    import time
+
+    account = client.Nbn23Account(
+        session, "key", "refresh", "1e0d3836-aaaa-bbbb-cccc-0123456789ab", graphql_ssl=["ctx_default", "ctx_tls12"]
+    )
+    account._id_token, account._expires, account._uid = "SECRET-ID-TOKEN", time.monotonic() + 3600, "uid1"
+    return account
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="nbn23.py uses asyncio.timeout (Python 3.11+, as HA)")
-def test_diagnose_logs_one_line_per_variant_without_secrets(monkeypatch, caplog):
-    """nbn23_diagnose: 7 variants (A-G), status + body start only, sent User-Agent with the uid redacted."""
+def test_graphql_uses_the_cipher_context_and_falls_back_to_tls12_on_html_502(caplog):
+    """HTML 502 with the first context → one retry with the TLS 1.2 context, which is then kept."""
     import asyncio
     import logging
-    import time
-
-    pytest.importorskip("aiohttp")
-    from aiohttp import web
 
     client = _load_nbn23_client()
-    seen = []
-
-    async def graphql(request):
-        seen.append((dict(request.headers), await request.text()))
-        if "Authorization" not in request.headers:
-            return web.json_response({"message": "unauthorized"}, status=401)
-        return web.json_response({"data": {"teamSchedule": []}})
+    session = _FakeSession({"ctx_default": HTML_502, "ctx_tls12": OK_SCHEDULE})
 
     async def run():
-        app = web.Application()
-        app.router.add_post("/graphql", graphql)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        site = web.TCPSite(runner, "127.0.0.1", 0)
-        await site.start()
-        port = site._server.sockets[0].getsockname()[1]
-        monkeypatch.setattr(client, "GRAPHQL_URL", f"http://127.0.0.1:{port}/graphql")
-        account = client.Nbn23Account(client.create_session(), "key", "refresh", "1e0d3836-aaaa-bbbb-cccc-0123456789ab")
-        account._id_token, account._expires, account._uid = "SECRETTOKEN", time.monotonic() + 3600, "uid1"
-        try:
-            return await account.async_diagnose("53840", "446829")
-        finally:
-            await account.async_close()
-            await runner.cleanup()
+        account = _account_with(client, session)
+        first = await account.team_schedule("53840", "446829")
+        second = await account.team_schedule("53840", "446829")
+        return first, second
 
-    with caplog.at_level(logging.WARNING, logger=client.__name__):
-        results = asyncio.run(run())
-    assert [name[0] for name, _ in results] == list("ABCDEFG")
-    assert [status for _, status in results] == ["401", "401", "401", "200", "200", "200", "200"]
-    assert len(seen) == 7
-    assert all(h["User-Agent"] == "com.nbn23.germanapp/2.17.0 (uid=uid1)" for h, _ in seen)
-    assert "Authorization" not in seen[0][0] and seen[3][0]["Authorization"] == "Bearer SECRETTOKEN"
-    assert seen[6][0]["x-set-device-id"] == "true" and "x-set-device-id" not in seen[4][0]
-    assert json.loads(seen[5][1])["operationName"] == "teamSchedule"
-    lines = [r.getMessage() for r in caplog.records if "diagnose" in r.getMessage()]
-    assert len(lines) == 8
-    assert "(uid=<uid>)" in lines[-1] and "gzip" in lines[-1]
-    text = "\n".join(lines)
-    assert "SECRETTOKEN" not in text and "uid1" not in text and "1E0D3836" not in text
+    with caplog.at_level(logging.INFO, logger=client.__name__):
+        assert asyncio.run(run()) == ({"data": {"teamSchedule": []}},) * 2
+    assert [ctx for _op, ctx in session.sent] == ["ctx_default", "ctx_tls12", "ctx_tls12"]
+    info = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO and "SSL context" in r.getMessage()]
+    assert info == ["DBB.Scores GraphQL calls use the SSL context: cipher list DEFAULT, TLS 1.2 max"]
+    warn = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warn) == 1 and "HTTP 502" in warn[0] and "SSL context cipher list DEFAULT," in warn[0]
+    assert "SECRET-ID-TOKEN" not in " ".join(warn)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="nbn23.py uses asyncio.timeout (Python 3.11+, as HA)")
+def test_graphql_keeps_the_cipher_context_when_it_works(caplog):
+    import asyncio
+    import logging
+
+    client = _load_nbn23_client()
+    session = _FakeSession({"ctx_default": OK_SCHEDULE, "ctx_tls12": HTML_502})
+
+    async def run():
+        account = _account_with(client, session)
+        await account.team_schedule("53840", "446829")
+        await account.team_schedule("53840", "446829")
+
+    with caplog.at_level(logging.INFO, logger=client.__name__):
+        asyncio.run(run())
+    assert [ctx for _op, ctx in session.sent] == ["ctx_default", "ctx_default"]
+    info = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO and "SSL context" in r.getMessage()]
+    assert info == ["DBB.Scores GraphQL calls use the SSL context: cipher list DEFAULT"]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="nbn23.py uses asyncio.timeout (Python 3.11+, as HA)")
+def test_html_502_with_both_contexts_logs_both_and_never_registers(monkeypatch, caplog):
+    """Both contexts 502: one warning per context, back to the first context, no CreateUser, backoff."""
+    import asyncio
+    import logging
+
+    client = _load_nbn23_client()
+    session = _FakeSession({"ctx_default": HTML_502, "ctx_tls12": HTML_502})
+    holder = {}
+
+    async def no_refresh(force=False):
+        return "SECRET-ID-TOKEN"
+
+    async def run():
+        account = holder["account"] = _account_with(client, session)
+        monkeypatch.setattr(account, "_ensure_token", no_refresh)
+        await account.team_schedule("53840", "446829")
+
+    with caplog.at_level(logging.INFO, logger=client.__name__):
+        with pytest.raises(client.Nbn23HttpError):
+            asyncio.run(run())
+    account = holder["account"]
+    ops = [op for op, _ctx in session.sent]
+    assert "CreateUser" not in ops
+    assert [ctx for _op, ctx in session.sent][:2] == ["ctx_default", "ctx_tls12"]
+    assert account.ssl_label == "cipher list DEFAULT"
+    warn = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("SSL context cipher list DEFAULT, ID" in w for w in warn)
+    assert any("SSL context cipher list DEFAULT, TLS 1.2 max" in w for w in warn)
+    assert account.retry_in > 0
