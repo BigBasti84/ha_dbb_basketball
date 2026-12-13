@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import ssl
 import time
 from collections.abc import Callable
 from typing import Any
@@ -22,11 +23,13 @@ import aiohttp
 
 from . import nbn23_queries as q
 from .nbn23_logic import (
+    DIAG_BODY_CHARS,
     backoff_delay,
     body_excerpt,
     create_user_variables,
     device_header_id,
     needs_device_registration,
+    redact_user_agent,
     request_headers,
     sent_headers_check,
     token_expiry,
@@ -61,6 +64,13 @@ async def _on_request_headers_sent(
     global _ua_warned  # noqa: PLW0603
     if not params.url.path.endswith("/graphql"):
         return
+    diag = getattr(ctx, "trace_request_ctx", None)
+    if isinstance(diag, dict) and "sent" in diag:
+        # nbn23_diagnose: keep only the User-Agent (uid redacted) and Accept-Encoding values
+        diag["sent"].setdefault(
+            diag["label"],
+            (redact_user_agent(params.headers.get("User-Agent")), params.headers.get("Accept-Encoding") or "-"),
+        )
     names, ua_ok = sent_headers_check(params.headers)
     _LOGGER.debug(
         "DBB.Scores request headers sent: %s; User-Agent starts with the app's: %s",
@@ -75,6 +85,12 @@ async def _on_request_headers_sent(
         )
 
 
+def _trace_config() -> aiohttp.TraceConfig:
+    trace = aiohttp.TraceConfig()
+    trace.on_request_headers_sent.append(_on_request_headers_sent)
+    return trace
+
+
 def create_session(ssl_context: Any = None) -> aiohttp.ClientSession:
     """The account's own HTTP session (not Home Assistant's shared one).
 
@@ -83,10 +99,8 @@ def create_session(ssl_context: Any = None) -> aiohttp.ClientSession:
     headers, so the per-request app headers are exactly what is sent; a trace
     logs the sent header names at DEBUG. Close it with ``Nbn23Account.async_close``.
     """
-    trace = aiohttp.TraceConfig()
-    trace.on_request_headers_sent.append(_on_request_headers_sent)
     connector = aiohttp.TCPConnector(ssl=ssl_context if ssl_context is not None else True)
-    return aiohttp.ClientSession(connector=connector, trace_configs=[trace])
+    return aiohttp.ClientSession(connector=connector, trace_configs=[_trace_config()])
 
 
 class Nbn23Error(Exception):
@@ -427,6 +441,86 @@ class Nbn23Account:
             message = first.get("message") if isinstance(first, dict) else first
             raise Nbn23GraphQLError(f"{operation}: {message}")
         return payload
+
+    # ------------------------------------------------------------------ diagnostics
+
+    async def async_diagnose(self, competition_fid: str | None, team_fid: str | None) -> list[tuple[str, str]]:
+        """Temporary (``dbb_basketball.nbn23_diagnose``): find which part of the HTTP stack gets the 502.
+
+        Sends the same GraphQL request through the integration's session, a plain
+        ``aiohttp.ClientSession()`` and with Python's default SSL context, and logs
+        one WARNING per variant with only its name, the HTTP status and the first
+        characters of the body. Never logs a token, device id or uid. Does not
+        touch the backoff or the device registration state.
+        """
+        async with self._lock:
+            token = await self._ensure_token()
+            app = self._headers(token)
+            no_token = {k: v for k, v in app.items() if k != "Authorization"}
+            set_device = {**app, "x-set-device-id": "true"}
+            probe = {"query": "{__typename}"}
+            body = None
+            if competition_fid and team_fid:
+                body = {
+                    "operationName": "teamSchedule",
+                    "variables": {"projectKey": PROJECT_KEY, "competitionFid": competition_fid, "teamFid": team_fid},
+                    "query": q.TEAM_SCHEDULE,
+                }
+            default_ssl = await asyncio.get_running_loop().run_in_executor(None, ssl.create_default_context)
+            sent: dict[str, tuple[str, str]] = {}
+            results: list[tuple[str, str]] = []
+            plain = aiohttp.ClientSession(trace_configs=[_trace_config()])
+            try:
+                variants: list[tuple[str, aiohttp.ClientSession, str, dict[str, Any]]] = [
+                    ("A no token, integration session", self._session, "integration session", {"json": probe, "headers": no_token}),
+                    ("B no token, plain ClientSession", plain, "plain session", {"json": probe, "headers": no_token}),
+                    (
+                        "C no token, integration session + Python default SSL",
+                        self._session,
+                        "integration session + Python SSL",
+                        {"json": probe, "headers": no_token, "ssl": default_ssl},
+                    ),
+                ]
+                if body is not None:
+                    variants += [
+                        ("D teamSchedule, integration session", self._session, "integration session", {"json": body, "headers": app}),
+                        ("E teamSchedule, plain ClientSession", plain, "plain session", {"json": body, "headers": app}),
+                        (
+                            "F teamSchedule, plain ClientSession, data=json.dumps",
+                            plain,
+                            "plain session",
+                            {"data": json.dumps(body), "headers": app},
+                        ),
+                        (
+                            "G teamSchedule, plain ClientSession + x-set-device-id",
+                            plain,
+                            "plain session",
+                            {"json": body, "headers": set_device},
+                        ),
+                    ]
+                for name, session, label, kwargs in variants:
+                    try:
+                        async with asyncio.timeout(TIMEOUT):
+                            resp = await session.post(
+                                GRAPHQL_URL, trace_request_ctx={"sent": sent, "label": label}, **kwargs
+                            )
+                            text = await resp.text()
+                        status = str(resp.status)
+                        excerpt = body_excerpt(text, DIAG_BODY_CHARS) or "(empty)"
+                    except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError) as err:
+                        status, excerpt = "error", type(err).__name__
+                    results.append((name, status))
+                    _LOGGER.warning("DBB.Scores diagnose %s: HTTP %s, body: %s", name, status, excerpt)
+                if body is None:
+                    _LOGGER.warning("DBB.Scores diagnose D-G skipped: no loaded team entry with DBB.Scores ids")
+            finally:
+                await plain.close()
+            _LOGGER.warning(
+                "DBB.Scores diagnose sent values: %s",
+                "; ".join(f"{label}: User-Agent {ua!r}, Accept-Encoding {ae!r}" for label, (ua, ae) in sent.items())
+                or "(trace saw no request)",
+            )
+            return results
 
     # ------------------------------------------------------------------ operations
 

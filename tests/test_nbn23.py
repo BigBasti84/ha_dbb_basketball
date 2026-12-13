@@ -606,3 +606,62 @@ def test_request_through_the_account_session_carries_the_app_user_agent(monkeypa
     trace = [r.getMessage() for r in caplog.records if "request headers sent" in r.getMessage()]
     assert trace and trace[0].endswith("User-Agent starts with the app's: True")
     assert "tok" not in trace[0] and "uid1" not in trace[0] and "1E0D3836" not in trace[0]
+
+
+def test_redact_user_agent_hides_the_uid():
+    assert nl.redact_user_agent("com.nbn23.germanapp/2.17.0 (uid=abc123)") == "com.nbn23.germanapp/2.17.0 (uid=<uid>)"
+    assert nl.redact_user_agent("com.nbn23.germanapp/2.17.0 (uid=)") == "com.nbn23.germanapp/2.17.0 (uid=<uid>)"
+    assert nl.redact_user_agent(None) == ""
+    assert nl.redact_user_agent("HomeAssistant/2026.12.2 aiohttp/3.13") == "HomeAssistant/2026.12.2 aiohttp/3.13"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="nbn23.py uses asyncio.timeout (Python 3.11+, as HA)")
+def test_diagnose_logs_one_line_per_variant_without_secrets(monkeypatch, caplog):
+    """nbn23_diagnose: 7 variants (A-G), status + body start only, sent User-Agent with the uid redacted."""
+    import asyncio
+    import logging
+    import time
+
+    pytest.importorskip("aiohttp")
+    from aiohttp import web
+
+    client = _load_nbn23_client()
+    seen = []
+
+    async def graphql(request):
+        seen.append((dict(request.headers), await request.text()))
+        if "Authorization" not in request.headers:
+            return web.json_response({"message": "unauthorized"}, status=401)
+        return web.json_response({"data": {"teamSchedule": []}})
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/graphql", graphql)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        monkeypatch.setattr(client, "GRAPHQL_URL", f"http://127.0.0.1:{port}/graphql")
+        account = client.Nbn23Account(client.create_session(), "key", "refresh", "1e0d3836-aaaa-bbbb-cccc-0123456789ab")
+        account._id_token, account._expires, account._uid = "SECRETTOKEN", time.monotonic() + 3600, "uid1"
+        try:
+            return await account.async_diagnose("53840", "446829")
+        finally:
+            await account.async_close()
+            await runner.cleanup()
+
+    with caplog.at_level(logging.WARNING, logger=client.__name__):
+        results = asyncio.run(run())
+    assert [name[0] for name, _ in results] == list("ABCDEFG")
+    assert [status for _, status in results] == ["401", "401", "401", "200", "200", "200", "200"]
+    assert len(seen) == 7
+    assert all(h["User-Agent"] == "com.nbn23.germanapp/2.17.0 (uid=uid1)" for h, _ in seen)
+    assert "Authorization" not in seen[0][0] and seen[3][0]["Authorization"] == "Bearer SECRETTOKEN"
+    assert seen[6][0]["x-set-device-id"] == "true" and "x-set-device-id" not in seen[4][0]
+    assert json.loads(seen[5][1])["operationName"] == "teamSchedule"
+    lines = [r.getMessage() for r in caplog.records if "diagnose" in r.getMessage()]
+    assert len(lines) == 8
+    assert "(uid=<uid>)" in lines[-1] and "gzip" in lines[-1]
+    text = "\n".join(lines)
+    assert "SECRETTOKEN" not in text and "uid1" not in text and "1E0D3836" not in text

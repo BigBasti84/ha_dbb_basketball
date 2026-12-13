@@ -7,12 +7,16 @@ team entries use for scoresheet statistics and the live game.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
-from homeassistant.core import Event, HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.ssl import get_default_context
 
 from .const import (
@@ -29,11 +33,47 @@ from .const import (
 from .coordinator import DbbCoordinator, DbbLiveCoordinator, DbbStatsCoordinator
 from .nbn23 import Nbn23Account, Nbn23AuthError, Nbn23Error, create_session
 
+_LOGGER = logging.getLogger(__name__)
+
 type DbbConfigEntry = ConfigEntry[Any]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+SERVICE_NBN23_DIAGNOSE = "nbn23_diagnose"
+DIAGNOSE_DELAY = 30  # s after the account entry is set up (temporary, v0.4.5)
 
 
 def is_account_entry(entry: ConfigEntry) -> bool:
     return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async def diagnose(call: ServiceCall) -> None:
+        account = hass.data.get(DATA_ACCOUNT)
+        if account is None:
+            raise ServiceValidationError("No DBB.Scores account entry is set up")
+        await _async_diagnose(hass, account)
+
+    hass.services.async_register(DOMAIN, SERVICE_NBN23_DIAGNOSE, diagnose)
+    return True
+
+
+async def _async_diagnose(hass: HomeAssistant, account: Nbn23Account) -> None:
+    """Run the temporary NBN23 diagnostics with the U12 team (else the first team with DBB.Scores ids)."""
+    teams: list[tuple[bool, str, str]] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if is_account_entry(entry) or entry.state is not ConfigEntryState.LOADED:
+            continue
+        coordinator: DbbCoordinator = entry.runtime_data
+        if coordinator.liga_id is None or not coordinator.season_team_id:
+            continue
+        teams.append(("U12" not in entry.title, str(coordinator.liga_id), str(coordinator.season_team_id)))
+    teams.sort(key=lambda team: team[0])
+    comp, team_fid = (teams[0][1], teams[0][2]) if teams else (None, None)
+    try:
+        await account.async_diagnose(comp, team_fid)
+    except Nbn23Error as err:
+        _LOGGER.warning("DBB.Scores diagnose not run: %s", err)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DbbConfigEntry) -> bool:
@@ -115,6 +155,12 @@ async def _async_setup_account(hass: HomeAssistant, entry: DbbConfigEntry) -> bo
         _refresh_teams(hass)
 
     entry.async_create_background_task(hass, register_then_refresh(), f"{DOMAIN} device registration")
+
+    @callback
+    def diagnose_later(_now: Any) -> None:
+        entry.async_create_background_task(hass, _async_diagnose(hass, account), f"{DOMAIN} nbn23 diagnose")
+
+    entry.async_on_unload(async_call_later(hass, DIAGNOSE_DELAY, diagnose_later))
     return True
 
 

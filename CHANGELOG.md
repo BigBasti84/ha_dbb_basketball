@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.5] - 2026-12-13 – DBB.Scores: temporary diagnostics service for the 502
+
+### Added
+
+- Temporary service `dbb_basketball.nbn23_diagnose` (no fields; also runs once 30 s after the DBB.Scores account entry is set up). It sends the same GraphQL request to `https://internal.nbn23.app/graphql` in seven variants and logs one WARNING per variant with only the variant name, the HTTP status and the first 60 characters of the body:
+  - A: no token, app headers, `{__typename}`, integration session; B: same through a plain `aiohttp.ClientSession()`; C: same through the integration session with `ssl=ssl.create_default_context()`.
+  - D: ID token + `teamSchedule` (U12 team), integration session; E: same through the plain session; F: like E with `data=json.dumps(body)`; G: like E plus `x-set-device-id: true`.
+  - One more WARNING with the User-Agent actually sent (uid replaced by `<uid>`) and the Accept-Encoding value, per session. Never logs tokens, the device id or the uid. The diagnostics do not change the backoff or registration state.
+- Tests: uid redaction; the diagnostics against a local test server (7 variants, no secrets in the log).
+
+### Dashboard notes
+
+- No entity changes.
+- New service `dbb_basketball.nbn23_diagnose` (temporary, for troubleshooting only; not for dashboards).
+
 ## [0.4.4] - 2026-12-13 – DBB.Scores: own HTTP session so the app's User-Agent goes on the wire
 
 ### Fixed
