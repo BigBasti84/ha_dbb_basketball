@@ -201,8 +201,8 @@ def test_live_state_finished_only_two_hours():
 
 def test_live_window():
     games = [(1, KICKOFF), (2, KICKOFF + dt.timedelta(days=7))]
-    assert nl.live_window_game(games, KICKOFF - dt.timedelta(minutes=16)) is None
-    assert nl.live_window_game(games, KICKOFF - dt.timedelta(minutes=15)) == (1, KICKOFF)
+    assert nl.live_window_game(games, KICKOFF - dt.timedelta(minutes=61)) is None
+    assert nl.live_window_game(games, KICKOFF - dt.timedelta(minutes=60)) == (1, KICKOFF)
     assert nl.live_window_game(games, KICKOFF + dt.timedelta(hours=3)) == (1, KICKOFF)
     assert nl.live_window_game(games, KICKOFF + dt.timedelta(hours=3, seconds=1)) is None
     assert nl.live_window_game(games, KICKOFF + dt.timedelta(hours=1), done={1}) is None
@@ -211,14 +211,71 @@ def test_live_window():
 def test_live_interval():
     games = [(1, KICKOFF)]
     assert nl.next_live_interval(games, KICKOFF, True) == dt.timedelta(seconds=60)
-    # far away: at most 6 h; close: until the window starts (kickoff - 15 min)
+    # far away: at most 6 h; close: until the window starts (kickoff - 60 min)
     assert nl.next_live_interval(games, KICKOFF - dt.timedelta(days=2), False) == dt.timedelta(hours=6)
-    assert nl.next_live_interval(games, KICKOFF - dt.timedelta(hours=1), False) == dt.timedelta(minutes=45)
-    assert nl.next_live_interval(games, KICKOFF - dt.timedelta(minutes=15, seconds=10), False) == dt.timedelta(seconds=60)
+    assert nl.next_live_interval(games, KICKOFF - dt.timedelta(hours=2), False) == dt.timedelta(hours=1)
+    assert nl.next_live_interval(games, KICKOFF - dt.timedelta(minutes=60, seconds=10), False) == dt.timedelta(seconds=60)
     # after the game: wake up when "beendet" ends
     after = KICKOFF + dt.timedelta(hours=2)
-    assert nl.next_live_interval(games, after, False, after + dt.timedelta(hours=2), done={1}) == dt.timedelta(hours=2)
+    assert nl.next_live_interval(games, after, False, after + dt.timedelta(minutes=90), done={1}) == dt.timedelta(minutes=90)
     assert nl.next_live_interval([], after, False) == dt.timedelta(hours=6)
+
+
+def test_pre_game_interval():
+    # every 10 min until kickoff - 5 min, then every 60 s
+    assert nl.pre_game_interval(KICKOFF, KICKOFF - dt.timedelta(minutes=60)) == dt.timedelta(minutes=10)
+    assert nl.pre_game_interval(KICKOFF, KICKOFF - dt.timedelta(minutes=12)) == dt.timedelta(minutes=7)
+    assert nl.pre_game_interval(KICKOFF, KICKOFF - dt.timedelta(minutes=5, seconds=20)) == dt.timedelta(seconds=60)
+    assert nl.pre_game_interval(KICKOFF, KICKOFF - dt.timedelta(minutes=5)) == dt.timedelta(seconds=60)
+    assert nl.pre_game_interval(KICKOFF, KICKOFF + dt.timedelta(minutes=1)) == dt.timedelta(seconds=60)
+
+
+def test_window_times():
+    before = nl.window_times(KICKOFF, KICKOFF - dt.timedelta(minutes=42), "vor_spiel", None)
+    assert before == {
+        "anpfiff": KICKOFF.isoformat(),
+        "sekunden_bis_anpfiff": 42 * 60,
+        "beendet_um": None,
+        "ausblenden_um": None,
+    }
+    end = KICKOFF + dt.timedelta(minutes=75)
+    after = nl.window_times(KICKOFF, end + dt.timedelta(minutes=3), "beendet", end)
+    assert after["sekunden_bis_anpfiff"] is None
+    assert after["beendet_um"] == end.isoformat()
+    assert after["ausblenden_um"] == (end + dt.timedelta(minutes=90)).isoformat()
+
+
+def test_finished_shown_90_minutes():
+    end = KICKOFF + dt.timedelta(minutes=75)
+    assert nl.live_state("FINISHED", end, end + dt.timedelta(minutes=90)) == "beendet"
+    assert nl.live_state("FINISHED", end, end + dt.timedelta(minutes=91)) == "kein_spiel"
+
+
+def _jwt(claims: dict) -> str:
+    import base64
+
+    def enc(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+
+    return f"{enc({'alg': 'RS256'})}.{enc(claims)}.c2ln"
+
+
+def test_token_expiry():
+    assert nl.token_expiry(_jwt({"exp": 1765634400, "sub": "x"})) == 1765634400.0
+    assert nl.token_expiry(None) is None
+    assert nl.token_expiry("not-a-jwt") is None
+    assert nl.token_expiry("a.%%%.c") is None
+    assert nl.token_expiry(_jwt({"sub": "x"})) is None
+
+
+def test_body_excerpt_and_backoff():
+    html = "<html><head>\n<title>502 Server Error</title>\n</head>" + "x" * 500
+    excerpt = nl.body_excerpt(html)
+    assert excerpt.startswith("<html><head> <title>502 Server Error</title>")
+    assert len(excerpt) == 200
+    assert nl.body_excerpt("") == "" and nl.body_excerpt(None) == ""
+    # 1, 5, 15 min, then hourly
+    assert [nl.backoff_delay(n) for n in (1, 2, 3, 4, 9)] == [60, 300, 900, 3600, 3600]
 
 
 # Real live game 2026-12-13 (U14 Puchheim 46ers vs SV Mammendorf 2), free account.

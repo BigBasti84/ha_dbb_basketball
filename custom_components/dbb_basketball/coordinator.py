@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -172,6 +172,17 @@ class DbbStatsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return self.data or {"statistik": None}
 
     async def _async_statistics(self) -> dict[str, Any]:
+        result = await self._async_statistics_sources()
+        account = get_account(self.hass)
+        if account is not None and account.retry_in > 0:
+            # DBB.Scores failed with 5xx / network error: try again when the backoff ends
+            retry = timedelta(seconds=int(account.retry_in) + 1)
+            if self.update_interval is None or retry < self.update_interval:
+                _LOGGER.debug("%s: next DBB.Scores try in %s", self.name, retry)
+                self.update_interval = retry
+        return result
+
+    async def _async_statistics_sources(self) -> dict[str, Any]:
         account = get_account(self.hass)
         if account is not None and self.main.liga_id is not None and self.main.season_team_id:
             try:
@@ -320,9 +331,10 @@ PLAYER_NOT_FOUND_DBB = "Spieler nicht gefunden (keine DBB-Personen-ID gesetzt)"
 class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Live game of the team from DBB.Scores (NBN23).
 
-    Polls only in the live window (kickoff - 15 min until the game is CLOSED,
-    at the latest kickoff + 3 h) like the app: ``Match`` and ``MatchBoxscore``
-    (whole game) every 60 s; the box score is only parsed again when the
+    Polls only in the live window (kickoff - 60 min until the game is CLOSED,
+    at the latest kickoff + 3 h): before the game ``Match`` every 10 min, from
+    kickoff - 5 min like the app ``Match`` and ``MatchBoxscore`` (whole game)
+    every 60 s; "beendet" is shown until 90 min after the end; the box score is only parsed again when the
     completed periods, the status or the total score changed. Statistics are
     refreshed when the game turns FINISHED and once more at CLOSED; after
     CLOSED the match is not polled any more. Outside the window the
@@ -344,6 +356,7 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.main = main
         self.player_fid = main.nbn23_player_fid
         self._done: dict[int, datetime] = {}  # match id -> time it was seen CLOSED
+        self._ended: dict[int, datetime] = {}  # match id -> time it was first seen FINISHED/CLOSED
         self._finished: tuple[datetime, dict[str, Any]] | None = None  # ("beendet" until, data)
         self._game: int | None = None
         self._own_players: list[dict[str, Any]] | None = None
@@ -377,14 +390,21 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await self._async_live()
         except Exception as err:  # noqa: BLE001 - the live sensors must never break the entry
             _LOGGER.warning("%s: live update failed (%s)", self.name, err)
-            self.update_interval = nbn23_logic.LIVE_POLL
+            self.update_interval = self._error_interval()
             return self._idle(str(err))
+
+    def _error_interval(self) -> timedelta:
+        """60 s after an error, longer while the account backs off (5xx / network)."""
+        account = get_account(self.hass)
+        retry = account.retry_in if account is not None else 0.0
+        return max(nbn23_logic.LIVE_POLL, timedelta(seconds=int(retry) + 1))
 
     async def _async_live(self) -> dict[str, Any]:
         now = dt_util.now()
         for match_id, at in list(self._done.items()):
             if now - at > nbn23_logic.LIVE_MAX + nbn23_logic.FINISHED_SHOWN:
                 del self._done[match_id]
+                self._ended.pop(match_id, None)
                 self._stats_triggered = {k for k in self._stats_triggered if k[0] != match_id}
         kickoffs = self._kickoffs(now)
         done = set(self._done)
@@ -420,7 +440,7 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not self._warned:
                 _LOGGER.warning("%s: DBB.Scores live data not available (%s)", self.name, err)
                 self._warned = True
-            self.update_interval = nbn23_logic.LIVE_POLL
+            self.update_interval = self._error_interval()
             if self.data and self.data.get("spiel_id") == str(match_id):
                 return {**self.data, "fehler": str(err), "aktualisiert": now.isoformat()}
             return self._idle(str(err))
@@ -449,7 +469,11 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if raw is not None and raw not in self._seen_status:
             self._seen_status.add(raw)
             _LOGGER.info("%s: DBB.Scores match status %r (match %s)", self.name, raw, match_fid)
-        state = nbn23_logic.live_state(raw, None, now)
+        trigger = nbn23_logic.stats_trigger(raw)
+        ended_at = self._ended.get(match_id)
+        if trigger is not None and ended_at is None:
+            ended_at = self._ended[match_id] = now
+        state = nbn23_logic.live_state(raw, ended_at, now)
         if state in (nbn23_logic.STATE_RUNNING, nbn23_logic.STATE_FINISHED):
             try:
                 box = await account.match_boxscore(match_fid)
@@ -476,23 +500,27 @@ class DbbLiveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "state": state,
             **attrs,
             "spiel_id": match_fid,
-            "anpfiff": kickoff.isoformat(),
+            **nbn23_logic.window_times(kickoff, now, state, ended_at),
             "aktualisiert": now.isoformat(),
             "fehler": None,
         }
-        trigger = nbn23_logic.stats_trigger(raw)
         if trigger is not None:
             # FINISHED (final whistle) and CLOSED (scoresheet closed): refresh the
-            # statistics once each; keep "beendet" for 2 h after the last poll.
+            # statistics once each; keep "beendet" until 90 min after the end.
+            assert ended_at is not None
             self._trigger_stats(match_id, trigger)
-            self._finished = (now + nbn23_logic.FINISHED_SHOWN, data)
-        if nbn23_logic.is_closed_status(raw):
+            until = ended_at + nbn23_logic.FINISHED_SHOWN
+            self._finished = (until, data) if until > now else None
+        if nbn23_logic.is_closed_status(raw) or (ended_at is not None and state == nbn23_logic.STATE_NONE):
+            # CLOSED, or over for 90 min: no more polling for this game
             self._done[match_id] = now
-            until = now + nbn23_logic.FINISHED_SHOWN
+            until = ended_at + nbn23_logic.FINISHED_SHOWN if ended_at else None
             self._reset_game()
             self.update_interval = nbn23_logic.next_live_interval(
                 self._kickoffs(now), now, False, until, set(self._done)
             )
+        elif state == nbn23_logic.STATE_BEFORE:
+            self.update_interval = nbn23_logic.pre_game_interval(kickoff, now)
         else:
             self.update_interval = nbn23_logic.LIVE_POLL
         return data

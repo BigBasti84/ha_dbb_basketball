@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.4.2] - 2026-12-13 – DBB.Scores errors visible, token refresh and retry, backoff; live window 60 min before / 90 min after
+
+### Fixed
+
+- DBB.Scores (NBN23) answers that are not JSON (e.g. the HTML "502 Bad Gateway" page) no longer show up only as `JSONDecodeError`: the body is read as text first, then parsed. On a non-JSON answer or HTTP status ≥ 400 the integration logs once per kind (operation, status, content type) at WARNING: HTTP status, content type, the first 200 characters of the body, the operation and the seconds until the ID token expires (from its `exp` claim). The token itself is never logged. Error texts now read e.g. `teamSchedule: HTTP 502 text/html (not JSON)`.
+- On HTTP 401 **or 502** the ID token is refreshed (forced) and the request is retried once.
+
+### Changed
+
+- Auth chain checked: the `Authorization: Bearer` value is the Firebase ID token from the `securetoken` refresh (never the refresh token); after a restart the stored refresh token is exchanged first. The ID token is now refreshed 5 min before it expires (was 2 min), using the earlier of `expires_in` and the JWT `exp` claim. The device registration (`CreateUser` with `x-set-device-id: true`) is only sent on a 403 `user-concurrency` answer, now at most once per HA start.
+- Backoff after 5xx / network errors: no DBB.Scores request for 1, 5, 15 min, then hourly, until a request succeeds again (log "DBB.Scores reachable again"). Statistics keep the DBB fallback meanwhile and retry when the backoff ends; live polling waits for the backoff too.
+- Live window: `vor_spiel` and polling start **60 min** before kickoff (was 15 min); before the game `Match` is polled every 10 min, from kickoff − 5 min every 60 s. `beendet` is shown for **90 min** after the end (first `FINISHED`/`CLOSED` seen; was 2 h after the last poll), then `kein_spiel`.
+
+### Added
+
+- `live_spiel` attributes `anpfiff` (ISO kickoff time, while a game is in the window), `sekunden_bis_anpfiff` (seconds until kickoff at the last poll, only while `vor_spiel`), `beendet_um` (ISO end time) and `ausblenden_um` (end + 90 min).
+- Unit tests for the new windows/intervals, JWT expiry, body excerpt and backoff steps.
+
+### Dashboard notes
+
+- `sensor.slama_jama_u12_live_spiel` / `sensor.slama_jama_u10_live_spiel`: new attributes `sekunden_bis_anpfiff` (int or null; not recorded), `beendet_um` and `ausblenden_um` (ISO datetime or null); `anpfiff` (ISO datetime) is set from 60 min before kickoff.
+- Changed timing: `vor_spiel` from kickoff − 60 min (was − 15 min); `beendet` until 90 min after the end (was 2 h). States unchanged: `kein_spiel` / `vor_spiel` / `laeuft` / `beendet`.
+- With a working DBB.Scores account: `sensor.slama_jama_u12_spieler_schnitt` attribute `quelle` "DBB.Scores (Spielbericht)"; `sensor.slama_jama_u10_spieler_schnitt` / `sensor.slama_jama_u10_spielerstatistik` exist (created only with DBB.Scores data).
+
 ## [0.4.1] - 2026-12-13 – Live game with the app's real Match/MatchBoxscore queries
 
 ### Changed

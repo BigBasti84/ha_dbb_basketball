@@ -12,6 +12,8 @@ Privacy: player photos are never read; players without a name (NBN23 name
 
 from __future__ import annotations
 
+import base64
+import json
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -22,10 +24,12 @@ SOURCE_DBB = "DBB (offiziell)"
 PLAYER_NOT_FOUND = "Spieler nicht gefunden"
 
 # Live game
-LIVE_LEAD = timedelta(minutes=15)  # polling starts 15 min before kickoff
+LIVE_LEAD = timedelta(minutes=60)  # "vor_spiel" and polling start 60 min before kickoff
 LIVE_MAX = timedelta(hours=3)  # ... and ends at the latest 3 h after kickoff
-FINISHED_SHOWN = timedelta(hours=2)  # "beendet" for 2 h after the end
+FINISHED_SHOWN = timedelta(minutes=90)  # "beendet" for 90 min after the end
 LIVE_POLL = timedelta(seconds=60)  # Match and MatchBoxscore, as the app
+PRE_POLL = timedelta(minutes=10)  # before the game: Match every 10 min ...
+PRE_FAST = timedelta(minutes=5)  # ... and every 60 s from kickoff - 5 min
 IDLE_MAX = timedelta(hours=6)
 IDLE_MIN = timedelta(seconds=60)
 
@@ -46,7 +50,39 @@ _FINISHED = {"CLOSED", "FINISHED", "ENDED", "FINAL"}
 _OFF = {"CANCELLED", "CANCELED", "POSTPONED", "SUSPENDED", "ABANDONED"}
 
 
+# DBB.Scores requests: backoff after 5xx / network errors: 1, 5, 15 min, then
+# hourly (no request meanwhile); log excerpt of a failed answer body
+BACKOFF_STEPS = (60, 300, 900, 3600)
+BODY_EXCERPT = 200
+
+
 # --------------------------------------------------------------------------- helpers
+
+
+def token_expiry(token: str | None) -> float | None:
+    """``exp`` claim (unix time) of a JWT, None when it cannot be read.
+
+    Only the expiry is read; the token itself is never logged.
+    """
+    if not token or token.count(".") != 2:
+        return None
+    try:
+        part = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return float(claims["exp"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def body_excerpt(text: str | None, limit: int = BODY_EXCERPT) -> str:
+    """First characters of an answer body on one line (for the log)."""
+    return " ".join((text or "").split())[:limit]
+
+
+def backoff_delay(failures: int) -> int:
+    """Seconds to wait after ``failures`` consecutive 5xx / network errors (>= 1)."""
+    return BACKOFF_STEPS[min(max(failures, 1), len(BACKOFF_STEPS)) - 1]
+
 
 
 def round1(value: float | int | None) -> float | None:
@@ -372,7 +408,7 @@ def player_summary(
 def live_window_game(
     kickoffs: list[tuple[int, datetime]], now: datetime, done: set[int] | None = None
 ) -> tuple[int, datetime] | None:
-    """The game whose live window (kickoff - 15 min .. kickoff + 3 h) contains ``now``.
+    """The game whose live window (kickoff - 60 min .. kickoff + 3 h) contains ``now``.
 
     ``done``: match IDs already seen CLOSED (no more polling for them).
     """
@@ -434,6 +470,33 @@ def next_live_interval(
         return IDLE_MAX
     wait = min(events) - now
     return max(IDLE_MIN, min(IDLE_MAX, wait))
+
+
+def pre_game_interval(kickoff: datetime, now: datetime) -> timedelta:
+    """Poll interval while the game has not started (state ``vor_spiel``).
+
+    Every 10 min until kickoff - 5 min (shorter if that point comes first),
+    then every 60 s, as the app.
+    """
+    fast_from = kickoff - PRE_FAST
+    if now >= fast_from:
+        return LIVE_POLL
+    return max(LIVE_POLL, min(PRE_POLL, fast_from - now))
+
+
+def window_times(
+    kickoff: datetime, now: datetime, state: str, ended_at: datetime | None
+) -> dict[str, Any]:
+    """Time attributes of ``live_spiel``: ``anpfiff``, ``sekunden_bis_anpfiff``
+    (only while ``vor_spiel``), ``beendet_um`` and ``ausblenden_um`` (end + 90 min)."""
+    return {
+        "anpfiff": kickoff.isoformat(),
+        "sekunden_bis_anpfiff": (
+            max(0, int((kickoff - now).total_seconds())) if state == STATE_BEFORE else None
+        ),
+        "beendet_um": ended_at.isoformat() if ended_at else None,
+        "ausblenden_um": (ended_at + FINISHED_SHOWN).isoformat() if ended_at else None,
+    }
 
 
 def is_closed_status(raw_status: str | None) -> bool:

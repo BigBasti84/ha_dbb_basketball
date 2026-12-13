@@ -196,6 +196,9 @@ _LIVE_KEYS = (
     "spieler_fouls",
     "status_roh",
     "anpfiff",
+    "sekunden_bis_anpfiff",
+    "beendet_um",
+    "ausblenden_um",
     "spiel_id",
     "fehler",
     "aktualisiert",
@@ -215,7 +218,7 @@ LIVE_SENSOR = DbbSensorDescription(
     options=LIVE_STATES,
     value_fn=lambda d: d.get("state") or LIVE_STATES[0],
     attrs_fn=_live_attrs,
-    unrecorded=frozenset({"viertel_ergebnisse", "zeit", "restzeit", "viertel_text"}),
+    unrecorded=frozenset({"viertel_ergebnisse", "zeit", "restzeit", "viertel_text", "sekunden_bis_anpfiff"}),
 )
 
 

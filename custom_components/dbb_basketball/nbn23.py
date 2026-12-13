@@ -12,6 +12,7 @@ API key in its query string).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from typing import Any
 import aiohttp
 
 from . import nbn23_queries as q
+from .nbn23_logic import backoff_delay, body_excerpt, token_expiry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,7 +34,7 @@ PROJECT_KEY = "dbbBY"
 PACKAGE_NAME = "com.nbn23.germanapp"
 PACKAGE_VERSION = "2.17.0"
 TIMEOUT = 30
-TOKEN_MARGIN = 120  # refresh the 1 h ID token 2 min before it expires
+TOKEN_MARGIN = 300  # refresh the 1 h ID token 5 min before it expires
 
 
 class Nbn23Error(Exception):
@@ -45,6 +47,22 @@ class Nbn23GraphQLError(Nbn23Error):
 
 class Nbn23AuthError(Nbn23Error):
     """Sign-in or token refresh rejected (wrong password, refresh token revoked)."""
+
+
+class Nbn23HttpError(Nbn23Error):
+    """HTTP error status or a body that is not JSON (e.g. an HTML 502 page)."""
+
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class Nbn23BackoffError(Nbn23Error):
+    """No request sent: the backend failed recently, waiting before the next try."""
+
+    def __init__(self, message: str, retry_in: float) -> None:
+        super().__init__(message)
+        self.retry_in = retry_in
 
 
 async def _firebase(session: aiohttp.ClientSession, url: str, what: str, api_key: str, **kwargs: Any) -> dict[str, Any]:
@@ -108,6 +126,10 @@ class Nbn23Account:
         self._expires = 0.0
         self._uid = ""
         self._lock = asyncio.Lock()
+        self._failures = 0  # consecutive 5xx / network errors
+        self._retry_at = 0.0  # monotonic time before which no request is sent
+        self._logged: set[tuple[str, int, str]] = set()  # error kinds already logged
+        self._device_registered = False
         self.auth_failed = False
         self.entry_id: str | None = None
 
@@ -136,8 +158,13 @@ class Nbn23Account:
         if not token:
             raise Nbn23Error("token refresh: no id_token in the answer")
         self._id_token = token
-        self._expires = time.monotonic() + int(data.get("expires_in") or 3600)
+        lifetime = float(data.get("expires_in") or 3600)
+        exp = token_expiry(token)
+        if exp is not None:
+            lifetime = min(lifetime, exp - time.time())
+        self._expires = time.monotonic() + lifetime
         self._uid = data.get("user_id") or self._uid
+        _LOGGER.debug("DBB.Scores: new ID token from the refresh token, expires in %s s", self.token_seconds_left())
         new_refresh = data.get("refresh_token")
         if new_refresh and new_refresh != self._refresh_token:
             self._refresh_token = new_refresh
@@ -159,6 +186,34 @@ class Nbn23Account:
             headers["x-set-device-id"] = "true"
         return headers
 
+    def token_seconds_left(self) -> int | None:
+        """Seconds until the current ID token expires (from its ``exp`` claim)."""
+        exp = token_expiry(self._id_token)
+        return None if exp is None else int(exp - time.time())
+
+    def _log_bad_answer(
+        self, operation: str, status: int, content_type: str, text: str, why: str
+    ) -> None:
+        """Log a failed answer once per kind (operation, status, content type).
+
+        Logs the status, content type, the first characters of the body and the
+        token freshness, never the token or any part of it.
+        """
+        kind = (operation, status, content_type)
+        if kind in self._logged:
+            _LOGGER.debug("DBB.Scores %s: HTTP %s %s again (%s)", operation, status, content_type, why)
+            return
+        self._logged.add(kind)
+        _LOGGER.warning(
+            "DBB.Scores %s failed: HTTP %s, content-type %s, %s, ID token expires in %s s, body: %s",
+            operation,
+            status,
+            content_type or "-",
+            why,
+            self.token_seconds_left(),
+            body_excerpt(text) or "(empty)",
+        )
+
     async def _post(
         self, operation: str, variables: dict[str, Any], query: str, set_device: bool = False
     ) -> tuple[int, Any]:
@@ -169,38 +224,116 @@ class Nbn23Account:
                 resp = await self._session.post(
                     GRAPHQL_URL, json=body, headers=self._headers(token, set_device)
                 )
-                payload = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+                text = await resp.text()
+        except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError) as err:
             raise Nbn23Error(f"{operation}: {type(err).__name__}") from None
-        return resp.status, payload
+        status = resp.status
+        content_type = (resp.headers.get("Content-Type") or "").split(";")[0].strip()
+        try:
+            payload = json.loads(text) if text else None
+        except ValueError:
+            self._log_bad_answer(operation, status, content_type, text, "answer is not JSON")
+            raise Nbn23HttpError(
+                f"{operation}: HTTP {status} {content_type or 'no content type'} (not JSON)", status
+            ) from None
+        if status >= 400:
+            self._log_bad_answer(operation, status, content_type, text, "error status")
+        else:
+            _LOGGER.debug(
+                "DBB.Scores %s: HTTP %s, %s bytes, ID token expires in %s s",
+                operation,
+                status,
+                len(text),
+                self.token_seconds_left(),
+            )
+        return status, payload
+
+    async def _post_retry(
+        self, operation: str, variables: dict[str, Any], query: str
+    ) -> tuple[int, Any]:
+        """One request; on 401 or 502 get a fresh ID token and try once more."""
+        try:
+            status, payload = await self._post(operation, variables, query)
+        except Nbn23HttpError as err:
+            if err.status not in (401, 502):
+                raise
+            status, payload = err.status, None
+        if status in (401, 502):
+            _LOGGER.debug("DBB.Scores %s: HTTP %s, refreshing the ID token and retrying once", operation, status)
+            await self._ensure_token(force=True)
+            status, payload = await self._post(operation, variables, query)
+        return status, payload
+
+    def _check_backoff(self, operation: str) -> None:
+        wait = self._retry_at - time.monotonic()
+        if wait > 0:
+            raise Nbn23BackoffError(
+                f"{operation}: DBB.Scores not reachable, next try in {int(wait) + 1} s", wait
+            )
+
+    def _record_failure(self) -> None:
+        self._failures += 1
+        delay = backoff_delay(self._failures)
+        self._retry_at = time.monotonic() + delay
+        _LOGGER.debug("DBB.Scores: %s failure(s) in a row, next request in %s s", self._failures, delay)
+
+    @property
+    def retry_in(self) -> float:
+        """Seconds until requests are sent again (0 when not backing off)."""
+        return max(0.0, self._retry_at - time.monotonic())
 
     async def async_query(self, operation: str, variables: dict[str, Any], query: str) -> dict[str, Any]:
         """Run one GraphQL operation; returns the whole answer (``{"data": ...}``)."""
         async with self._lock:
-            status, payload = await self._post(operation, variables, query)
-            if status == 401:
-                await self._ensure_token(force=True)
-                status, payload = await self._post(operation, variables, query)
-            if status == 403 and isinstance(payload, dict) and payload.get("message") == "user-concurrency":
-                # The account is signed in on another device: register this one once.
-                _LOGGER.info("DBB.Scores: registering this device for the account (user-concurrency)")
-                await self._post(
-                    "CreateUser",
-                    {"user": {"appVersion": PACKAGE_VERSION, "platform": "IOS"}},
-                    q.CREATE_USER,
-                    set_device=True,
-                )
-                status, payload = await self._post(operation, variables, query)
-            if status >= 400:
-                message = payload.get("message") if isinstance(payload, dict) else None
-                raise Nbn23Error(f"{operation}: HTTP {status} {message or ''}".strip())
-            if not isinstance(payload, dict):
-                raise Nbn23Error(f"{operation}: unexpected answer")
-            if payload.get("errors"):
-                first = payload["errors"][0] if isinstance(payload["errors"], list) else payload["errors"]
-                message = first.get("message") if isinstance(first, dict) else first
-                raise Nbn23GraphQLError(f"{operation}: {message}")
+            self._check_backoff(operation)
+            try:
+                payload = await self._async_query(operation, variables, query)
+            except Nbn23AuthError:
+                raise
+            except Nbn23GraphQLError:
+                self._failures = 0
+                raise
+            except Nbn23HttpError as err:
+                if err.status >= 500 or err.status == 0:
+                    self._record_failure()
+                raise
+            except Nbn23Error:
+                self._record_failure()  # network error / timeout
+                raise
+            if self._failures:
+                _LOGGER.info("DBB.Scores reachable again (%s answered)", operation)
+            self._failures = 0
+            self._retry_at = 0.0
             return payload
+
+    async def _async_query(self, operation: str, variables: dict[str, Any], query: str) -> dict[str, Any]:
+        status, payload = await self._post_retry(operation, variables, query)
+        if (
+            status == 403
+            and isinstance(payload, dict)
+            and payload.get("message") == "user-concurrency"
+            and not self._device_registered
+        ):
+            # The account is signed in on another device: register this one once.
+            _LOGGER.info("DBB.Scores: registering this device for the account (user-concurrency)")
+            self._device_registered = True
+            await self._post(
+                "CreateUser",
+                {"user": {"appVersion": PACKAGE_VERSION, "platform": "IOS"}},
+                q.CREATE_USER,
+                set_device=True,
+            )
+            status, payload = await self._post(operation, variables, query)
+        if status >= 400:
+            message = payload.get("message") if isinstance(payload, dict) else None
+            raise Nbn23HttpError(f"{operation}: HTTP {status} {message or ''}".strip(), status)
+        if not isinstance(payload, dict):
+            raise Nbn23Error(f"{operation}: unexpected answer")
+        if payload.get("errors"):
+            first = payload["errors"][0] if isinstance(payload["errors"], list) else payload["errors"]
+            message = first.get("message") if isinstance(first, dict) else first
+            raise Nbn23GraphQLError(f"{operation}: {message}")
+        return payload
 
     # ------------------------------------------------------------------ operations
 
